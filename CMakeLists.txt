@@ -158,6 +158,7 @@ target_link_libraries(GigaIDE PRIVATE
     ole32.lib
     gdi32.lib
     comctl32.lib
+    imm32.lib
 )
 
 if(MSVC)
