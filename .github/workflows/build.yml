@@ -16,8 +16,7 @@ jobs:
         with:
           submodules: true
 
-      - name: Install CMake
-        uses: lukka/get-cmake@v3.22.1
+
 
       - name: Configure CMake (Release, x64)
         run: |
