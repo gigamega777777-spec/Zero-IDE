@@ -48,6 +48,8 @@ if(GIGA_USE_FETCHCONTENT)
     FetchContent_MakeAvailable(scintilla lexilla)
     set(SCINTILLA_DIR "${scintilla_SOURCE_DIR}")
     set(LEXILLA_DIR "${lexilla_SOURCE_DIR}")
+    message(STATUS "Scintilla source dir: ${SCINTILLA_DIR}")
+    message(STATUS "Lexilla source dir: ${LEXILLA_DIR}")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -75,6 +77,18 @@ endif()
 file(GLOB SCINTILLA_CORE_SRC "${SCINTILLA_DIR}/src/*.cxx")
 file(GLOB SCINTILLA_LEXLIB_SRC "${SCINTILLA_DIR}/lexlib/*.cxx")
 file(GLOB SCINTILLA_WIN32_SRC "${SCINTILLA_DIR}/win32/*.cxx")
+
+message(STATUS "Scintilla core sources: ${SCINTILLA_CORE_SRC}")
+message(STATUS "Scintilla lexlib sources: ${SCINTILLA_LEXLIB_SRC}")
+message(STATUS "Scintilla win32 sources: ${SCINTILLA_WIN32_SRC}")
+
+if(NOT SCINTILLA_CORE_SRC AND NOT SCINTILLA_LEXLIB_SRC AND NOT SCINTILLA_WIN32_SRC)
+    message(FATAL_ERROR
+        "Не найдены исходные файлы Scintilla (*.cxx) в ${SCINTILLA_DIR}.\n"
+        "Возможно, структура директорий в выбранной версии отличается от ожидаемой.\n"
+        "Проверьте пути: src/, lexlib/, win32/"
+    )
+endif()
 
 add_library(scintilla STATIC
     ${SCINTILLA_CORE_SRC}
@@ -108,6 +122,15 @@ endif()
 # Lexilla: статическая библиотека
 # ---------------------------------------------------------------------------
 file(GLOB LEXILLA_SRC "${LEXILLA_DIR}/src/*.cxx")
+
+message(STATUS "Lexilla sources: ${LEXILLA_SRC}")
+
+if(NOT LEXILLA_SRC)
+    message(FATAL_ERROR
+        "Не найдены исходные файлы Lexilla (*.cxx) в ${LEXILLA_DIR}/src.\n"
+        "Возможно, структура директорий в выбранной версии отличается от ожидаемой."
+    )
+endif()
 
 add_library(lexilla STATIC ${LEXILLA_SRC})
 
