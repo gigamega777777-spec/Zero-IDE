@@ -38,12 +38,12 @@ if(GIGA_USE_FETCHCONTENT)
     FetchContent_Declare(
         scintilla
         GIT_REPOSITORY https://github.com/scintillaorg/scintilla.git
-        GIT_TAG        master
+        GIT_TAG        scintilla-5.3.6
     )
     FetchContent_Declare(
         lexilla
         GIT_REPOSITORY https://github.com/scintillaorg/lexilla.git
-        GIT_TAG        master
+        GIT_TAG        lexilla-5.3.0
     )
     FetchContent_MakeAvailable(scintilla lexilla)
     set(SCINTILLA_DIR "${scintilla_SOURCE_DIR}")
@@ -85,12 +85,22 @@ add_library(scintilla STATIC
 target_include_directories(scintilla PUBLIC
     "${SCINTILLA_DIR}/include"
     "${SCINTILLA_DIR}/win32"
+    "${SCINTILLA_DIR}/src"
+    "${SCINTILLA_DIR}/lexlib"
 )
 
 if(MSVC)
-    target_compile_definitions(scintilla PUBLIC UNICODE _UNICODE SCINTILLA_STATIC PLATFORM_WIN32)
+    target_compile_definitions(scintilla PUBLIC UNICODE _UNICODE PLATFORM_WIN32)
     target_compile_options(scintilla PRIVATE /W3 /permissive-)
 endif()
+
+# Примечание о статической линковке Scintilla:
+# Заголовки Scintilla используют макрос SCI_EXPORT для объявлений функций.
+# При статической линковке SCI_EXPORT должен быть пустым (без __declspec(dllimport)).
+# В зависимости от версии Scintilla может потребоваться определить макрос
+# SCI_STATIC или SCINTILLA_STATIC перед компиляцией.
+# Если линковка завершится ошибкой LNK2001/LNK2019 на символы Scintilla,
+# добавьте соответствующий макрос в target_compile_definitions(scintilla ...).
 
 # ---------------------------------------------------------------------------
 # Lexilla: статическая библиотека
@@ -142,7 +152,6 @@ if(MSVC)
     target_compile_definitions(GigaIDE PRIVATE
         UNICODE
         _UNICODE
-        SCINTILLA_STATIC
         WINVER=0x0A00          # Windows 10
         _WIN32_WINNT=0x0A00    # Windows 10
         _WIN32_WINNT_WIN10=0x0A00

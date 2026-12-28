@@ -45,7 +45,7 @@ EditorView::EditorView(HWND parent, HINSTANCE instance, int controlId)
     , wordWrap_(false)
 {
     // Создаём контрол Scintilla как дочернее окно.
-    // Класс "Scintilla" должен быть зарегистрирован через InitializeScintilla()
+    // Класс "Scintilla" должен быть зарегистрирован через Scintilla_RegisterClasses()
     // до создания любого контроллера (вызывается из Application::Initialize).
     scintilla_ = ::CreateWindowW(
         L"Scintilla",                // зарегистрированный класс Scintilla
