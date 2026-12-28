@@ -180,7 +180,7 @@ void EditorView::ApplyLexer(LexerType type)
     }
 
     if (lexerName != nullptr) {
-        Scintilla::ILexer5* lexer = Lexilla::CreateLexer(lexerName);
+        ILexer5* lexer = CreateLexer(lexerName);
         if (lexer != nullptr) {
             SciSend(scintilla_, SCI_SETILEXER, reinterpret_cast<WPARAM>(lexer), 0);
         }
