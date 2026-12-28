@@ -1,31 +1,48 @@
+
 name: Build Giga IDE (Windows)
 
 on:
   push:
-    branches: [ "kilo/coral-node-cir", "main" ]
+    branches: ["kilo/coral-node-cir", "main"]
   pull_request:
-    branches: [ "kilo/coral-node-cir", "main" ]
+    branches: ["kilo/coral-node-cir", "main"]
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          submodules: true
+          submodules: recursive
 
-
-
-      - name: Configure CMake (Release, x64)
+      - name: Check build environment
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
+          cmake --version
+          where.exe cmake
+          where.exe cl
+          where.exe msbuild
 
-      - name: Build GigaIDE
+      - name: Configure CMake
         run: |
-          cmake --build build --config Release
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 
-      - name: Show build artifacts
+      - name: Build Giga IDE
         run: |
-          Get-ChildItem -Path build\Release\GigaIDE.exe | Select-Object Name, Length
+          cmake --build build --config Release --parallel
+
+      - name: Verify executable
+        run: |
+          if (!(Test-Path "build\Release\GigaIDE.exe")) {
+            throw "GigaIDE.exe was not found!"
+          }
+          Get-Item "build\Release\GigaIDE.exe" |
+            Select-Object Name, Length
+
+      - name: Upload Giga IDE
+        uses: actions/upload-artifact@v4
+        with:
+          name: GigaIDE-Windows-x64
+          path: build/Release/GigaIDE.exe
+          if-no-files-found: error
