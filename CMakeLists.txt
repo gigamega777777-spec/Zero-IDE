@@ -95,20 +95,27 @@ endif()
 # Lexilla: статическая библиотека
 # ---------------------------------------------------------------------------
 file(GLOB LEXILLA_SRC "${LEXILLA_DIR}/src/*.cxx")
+file(GLOB LEXILLA_LEXLIB_SRC "${LEXILLA_DIR}/lexlib/*.cxx")
 
-message(STATUS "Lexilla sources: ${LEXILLA_SRC}")
+message(STATUS "Lexilla src sources: ${LEXILLA_SRC}")
+message(STATUS "Lexilla lexlib sources: ${LEXILLA_LEXLIB_SRC}")
 
-if(NOT LEXILLA_SRC)
+if(NOT LEXILLA_SRC AND NOT LEXILLA_LEXLIB_SRC)
     message(FATAL_ERROR
-        "Не найдены исходные файлы Lexilla (*.cxx) в ${LEXILLA_DIR}/src.\n"
+        "Не найдены исходные файлы Lexilla (*.cxx) в ${LEXILLA_DIR}.\n"
         "Проверьте структуру директорий выбранной версии."
     )
 endif()
 
-add_library(lexilla STATIC ${LEXILLA_SRC})
+add_library(lexilla STATIC
+    ${LEXILLA_SRC}
+    ${LEXILLA_LEXLIB_SRC}
+)
 
 target_include_directories(lexilla PUBLIC
     "${LEXILLA_DIR}/include"
+    "${LEXILLA_DIR}/src"
+    "${LEXILLA_DIR}/lexlib"
     "${LEXILLA_DIR}"
 )
 
