@@ -21,9 +21,6 @@ jobs:
           where.exe cl
           where.exe msbuild
 
-      - name: Install CMake
-        uses: lukka/get-cmake@v3.22.1
-
       - name: Configure CMake (Release, x64, with FetchContent)
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release -DGIGA_USE_FETCHCONTENT=ON
