@@ -17,7 +17,13 @@ jobs:
       - name: Verify third_party dependencies exist
         run: |
           Get-ChildItem -Path third_party/scintilla/include/Scintilla.h -ErrorAction Stop
-          Get-ChildItem -Path third_party/lexilla/include/ILexer.h -ErrorAction Stop
+          $lexillaHeader = Get-ChildItem -Path third_party/lexilla/include/ILexer.h -ErrorAction SilentlyContinue
+          if (-not $lexillaHeader) {
+            $lexillaHeader = Get-ChildItem -Path third_party/lexilla/include/Lexilla.h -ErrorAction SilentlyContinue
+          }
+          if (-not $lexillaHeader) {
+            throw "Neither ILexer.h nor Lexilla.h found in third_party/lexilla/include/"
+          }
 
       - name: Configure CMake (Release, x64)
         run: |

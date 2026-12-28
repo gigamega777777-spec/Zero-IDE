@@ -36,12 +36,13 @@ if(NOT EXISTS "${SCINTILLA_DIR}/include/Scintilla.h")
     )
 endif()
 
-if(NOT EXISTS "${LEXILLA_DIR}/include/ILexer.h")
+if(NOT EXISTS "${LEXILLA_DIR}/include/ILexer.h" AND
+   NOT EXISTS "${LEXILLA_DIR}/include/Lexilla.h" AND
+   NOT EXISTS "${LEXILLA_DIR}/Lexilla.h")
     message(FATAL_ERROR
         "Lexilla не найден в ${LEXILLA_DIR}.\n"
-        "Скопируйте исходники Lexilla в third_party/lexilla перед сборкой.\n"
-        "Пример: git clone https://github.com/ScintillaOrg/lexilla.git third_party/lexilla\n"
-        "И переключитесь на нужный тег: git -C third_party/lexilla checkout rel-5-6-0"
+        "Не найдены ни include/ILexer.h, ни include/Lexilla.h, ни Lexilla.h.\n"
+        "Скопируйте исходники Lexilla в third_party/lexilla перед сборкой."
     )
 endif()
 
@@ -108,6 +109,7 @@ add_library(lexilla STATIC ${LEXILLA_SRC})
 
 target_include_directories(lexilla PUBLIC
     "${LEXILLA_DIR}/include"
+    "${LEXILLA_DIR}"
 )
 
 target_link_libraries(lexilla PUBLIC scintilla)
