@@ -18,12 +18,6 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-# Опции сборки
-# ---------------------------------------------------------------------------
-option(GIGA_USE_FETCHCONTENT "Скачивать Scintilla и Lexilla автоматически при konfiguratsii (требуется сеть)" OFF)
-option(GIGA_BUILD_TESTS "Собирать юнит-тесты" OFF)
-
-# ---------------------------------------------------------------------------
 # Директории第三方
 # ---------------------------------------------------------------------------
 set(GIGA_THIRD_PARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
@@ -31,45 +25,28 @@ set(SCINTILLA_DIR "${GIGA_THIRD_PARTY_DIR}/scintilla" CACHE PATH "Путь к и
 set(LEXILLA_DIR "${GIGA_THIRD_PARTY_DIR}/lexilla" CACHE PATH "Путь к исходникам Lexilla")
 
 # ---------------------------------------------------------------------------
-# Scintilla + Lexilla через FetchContent (опционально)
-# ---------------------------------------------------------------------------
-if(GIGA_USE_FETCHCONTENT)
-    include(FetchContent)
-    FetchContent_Declare(
-        scintilla
-        GIT_REPOSITORY https://github.com/mirror/scintilla.git
-        GIT_TAG        rel-5-5-2
-    )
-    FetchContent_Declare(
-        lexilla
-        GIT_REPOSITORY https://github.com/ScintillaOrg/lexilla.git
-        GIT_TAG        rel-5-6-0
-    )
-    FetchContent_MakeAvailable(scintilla lexilla)
-    set(SCINTILLA_DIR "${scintilla_SOURCE_DIR}")
-    set(LEXILLA_DIR "${lexilla_SOURCE_DIR}")
-    message(STATUS "Scintilla source dir: ${SCINTILLA_DIR}")
-    message(STATUS "Lexilla source dir: ${LEXILLA_DIR}")
-endif()
-
-# ---------------------------------------------------------------------------
-# Проверка наличия исходников
+# Проверка наличия исходников (загружаются через git clone перед CMake)
 # ---------------------------------------------------------------------------
 if(NOT EXISTS "${SCINTILLA_DIR}/include/Scintilla.h")
     message(FATAL_ERROR
         "Scintilla не найден в ${SCINTILLA_DIR}.\n"
-        "Скопируйте исходники Scintilla в third_party/scintilla,\n"
-        "или включите -DGIGA_USE_FETCHCONTENT=ON для автоматической загрузки."
+        "Скопируйте исходники Scintilla в third_party/scintilla перед сборкой.\n"
+        "Пример: git clone https://github.com/mirror/scintilla.git third_party/scintilla\n"
+        "И переключитесь на нужный тег: git -C third_party/scintilla checkout rel-5-5-2"
     )
 endif()
 
 if(NOT EXISTS "${LEXILLA_DIR}/include/ILexer.h")
     message(FATAL_ERROR
         "Lexilla не найден в ${LEXILLA_DIR}.\n"
-        "Скопируйте исходники Lexilla в third_party/lexilla,\n"
-        "или включите -DGIGA_USE_FETCHCONTENT=ON для автоматической загрузки."
+        "Скопируйте исходники Lexilla в third_party/lexilla перед сборкой.\n"
+        "Пример: git clone https://github.com/ScintillaOrg/lexilla.git third_party/lexilla\n"
+        "И переключитесь на нужный тег: git -C third_party/lexilla checkout rel-5-6-0"
     )
 endif()
+
+message(STATUS "Scintilla source dir: ${SCINTILLA_DIR}")
+message(STATUS "Lexilla source dir: ${LEXILLA_DIR}")
 
 # ---------------------------------------------------------------------------
 # Scintilla: статическая библиотека
@@ -85,7 +62,6 @@ message(STATUS "Scintilla win32 sources: ${SCINTILLA_WIN32_SRC}")
 if(NOT SCINTILLA_CORE_SRC AND NOT SCINTILLA_LEXLIB_SRC AND NOT SCINTILLA_WIN32_SRC)
     message(FATAL_ERROR
         "Не найдены исходные файлы Scintilla (*.cxx) в ${SCINTILLA_DIR}.\n"
-        "Возможно, структура директорий в выбранной версии отличается от ожидаемой.\n"
         "Проверьте пути: src/, lexlib/, win32/"
     )
 endif()
@@ -128,7 +104,7 @@ message(STATUS "Lexilla sources: ${LEXILLA_SRC}")
 if(NOT LEXILLA_SRC)
     message(FATAL_ERROR
         "Не найдены исходные файлы Lexilla (*.cxx) в ${LEXILLA_DIR}/src.\n"
-        "Возможно, структура директорий в выбранной версии отличается от ожидаемой."
+        "Проверьте структуру директорий выбранной версии."
     )
 endif()
 
