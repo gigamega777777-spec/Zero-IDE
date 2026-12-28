@@ -29,17 +29,22 @@ jobs:
         run: |
           cmake --build build --config Release --parallel
 
+      - name: Show build directory contents
+        run: |
+          Get-ChildItem -Path build -Recurse -Depth 3 | Select-Object Name, FullName, Length
+
       - name: Verify executable
         run: |
-          if (!(Test-Path "build\Release\GigaIDE.exe")) {
-            throw "GigaIDE.exe was not found!"
+          $exe = Get-ChildItem -Path build -Filter "GigaIDE.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) {
+            throw "GigaIDE.exe was not found anywhere under build/!"
           }
-          Get-Item "build\Release\GigaIDE.exe" |
-            Select-Object Name, Length
+          Write-Host "Found: $($exe.FullName)"
+          Get-Item $exe.FullName | Select-Object Name, Length
 
       - name: Upload Giga IDE artifact
         uses: actions/upload-artifact@v4
         with:
           name: GigaIDE-Windows-x64
-          path: build/Release/GigaIDE.exe
+          path: build/**/GigaIDE.exe
           if-no-files-found: error
