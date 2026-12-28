@@ -37,6 +37,13 @@ git submodule update --init --recursive
 cmake -S . -B build -DGIGA_USE_FETCHCONTENT=ON
 ```
 
+Версии зависимостей (фиксированы в CMakeLists.txt):
+
+| Зависимость | Репозиторий | Тег |
+|-------------|-------------|-----|
+| Scintilla | https://github.com/mirror/scintilla.git | rel-5-5-2 |
+| Lexilla | https://github.com/ScintillaOrg/lexilla.git | rel-5-6-0 |
+
 ## 3. Настройка CMake
 
 ```cmd

@@ -37,13 +37,13 @@ if(GIGA_USE_FETCHCONTENT)
     include(FetchContent)
     FetchContent_Declare(
         scintilla
-        GIT_REPOSITORY https://github.com/scintillaorg/scintilla.git
-        GIT_TAG        scintilla-5.3.6
+        GIT_REPOSITORY https://github.com/mirror/scintilla.git
+        GIT_TAG        rel-5-5-2
     )
     FetchContent_Declare(
         lexilla
-        GIT_REPOSITORY https://github.com/scintillaorg/lexilla.git
-        GIT_TAG        lexilla-5.3.0
+        GIT_REPOSITORY https://github.com/ScintillaOrg/lexilla.git
+        GIT_TAG        rel-5-6-0
     )
     FetchContent_MakeAvailable(scintilla lexilla)
     set(SCINTILLA_DIR "${scintilla_SOURCE_DIR}")
@@ -96,11 +96,13 @@ endif()
 
 # Примечание о статической линковке Scintilla:
 # Заголовки Scintilla используют макрос SCI_EXPORT для объявлений функций.
-# При статической линковке SCI_EXPORT должен быть пустым (без __declspec(dllimport)).
-# В зависимости от версии Scintilla может потребоваться определить макрос
-# SCI_STATIC или SCINTILLA_STATIC перед компиляцией.
-# Если линковка завершится ошибкой LNK2001/LNK2019 на символы Scintilla,
-# добавьте соответствующий макрос в target_compile_definitions(scintilla ...).
+# При статической линковке SCI_EXPORT должен раскрываться в пустоту
+# (без __declspec(dllimport)). Если линковка завершится ошибкой
+# LNK2001/LNK2019 на символы Scintilla, возможно потребуется определить
+# макрос SCI_STATIC (или аналогичный, зависимый от версии Scintilla)
+# в target_compile_definitions(scintilla ...).
+# Точное имя макроса зависит от версии Scintilla и требует проверки
+# в заголовке Scintilla.h / Platform.h выбранной версии.
 
 # ---------------------------------------------------------------------------
 # Lexilla: статическая библиотека

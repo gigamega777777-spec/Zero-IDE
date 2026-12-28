@@ -53,7 +53,8 @@ GigaIDE/
 
 1. **Visual Studio 2022** (или Visual Studio Build Tools) с компонентом "Разработка классических приложений на C++".
 2. **CMake 3.15 или новее**.
-3. **Scintilla** и **Lexilla** — исходники в `third_party/scintilla` и `third_party/lexilla`.
+3. **Scintilla** и **Lexilla** — исходники в `third_party/scintilla` и `third_party/lexilla`,
+   или загружаются автоматически через CMake FetchContent (см. ниже).
 
 ### Пошаговая сборка
 
@@ -79,6 +80,13 @@ build\Release\GigaIDE.exe
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
+
+### Версии зависимостей (через FetchContent)
+
+| Зависимость | Репозиторий | Тег |
+|-------------|-------------|-----|
+| Scintilla | https://github.com/mirror/scintilla.git | rel-5-5-2 |
+| Lexilla | https://github.com/ScintillaOrg/lexilla.git | rel-5-6-0 |
 
 ## Зависимости
 
