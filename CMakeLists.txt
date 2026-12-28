@@ -1,0 +1,162 @@
+cmake_minimum_required(VERSION 3.15)
+project(GigaIDE LANGUAGES CXX C)
+
+# ---------------------------------------------------------------------------
+# Глобальные настройки компилятора
+# ---------------------------------------------------------------------------
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(MSVC)
+    # MSVC: максимально строгие предупреждения, без расширений, Unicode
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /W4 /WX- /permissive- /Zc:__cplusplus")
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /SUBSYSTEM:WINDOWS")
+    set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /LTCG:incremental")
+else()
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -std=c++17")
+endif()
+
+# ---------------------------------------------------------------------------
+# Опции сборки
+# ---------------------------------------------------------------------------
+option(GIGA_USE_FETCHCONTENT "Скачивать Scintilla и Lexilla автоматически при konfiguratsii (требуется сеть)" OFF)
+option(GIGA_BUILD_TESTS "Собирать юнит-тесты" OFF)
+
+# ---------------------------------------------------------------------------
+# Директории第三方
+# ---------------------------------------------------------------------------
+set(GIGA_THIRD_PARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+set(SCINTILLA_DIR "${GIGA_THIRD_PARTY_DIR}/scintilla" CACHE PATH "Путь к исходникам Scintilla")
+set(LEXILLA_DIR "${GIGA_THIRD_PARTY_DIR}/lexilla" CACHE PATH "Путь к исходникам Lexilla")
+
+# ---------------------------------------------------------------------------
+# Scintilla + Lexilla через FetchContent (опционально)
+# ---------------------------------------------------------------------------
+if(GIGA_USE_FETCHCONTENT)
+    include(FetchContent)
+    FetchContent_Declare(
+        scintilla
+        GIT_REPOSITORY https://github.com/scintillaorg/scintilla.git
+        GIT_TAG        master
+    )
+    FetchContent_Declare(
+        lexilla
+        GIT_REPOSITORY https://github.com/scintillaorg/lexilla.git
+        GIT_TAG        master
+    )
+    FetchContent_MakeAvailable(scintilla lexilla)
+    set(SCINTILLA_DIR "${scintilla_SOURCE_DIR}")
+    set(LEXILLA_DIR "${lexilla_SOURCE_DIR}")
+endif()
+
+# ---------------------------------------------------------------------------
+# Проверка наличия исходников
+# ---------------------------------------------------------------------------
+if(NOT EXISTS "${SCINTILLA_DIR}/include/Scintilla.h")
+    message(FATAL_ERROR
+        "Scintilla не найден в ${SCINTILLA_DIR}.\n"
+        "Скопируйте исходники Scintilla в third_party/scintilla,\n"
+        "или включите -DGIGA_USE_FETCHCONTENT=ON для автоматической загрузки."
+    )
+endif()
+
+if(NOT EXISTS "${LEXILLA_DIR}/include/ILexer.h")
+    message(FATAL_ERROR
+        "Lexilla не найден в ${LEXILLA_DIR}.\n"
+        "Скопируйте исходники Lexilla в third_party/lexilla,\n"
+        "или включите -DGIGA_USE_FETCHCONTENT=ON для автоматической загрузки."
+    )
+endif()
+
+# ---------------------------------------------------------------------------
+# Scintilla: статическая библиотека
+# ---------------------------------------------------------------------------
+file(GLOB SCINTILLA_CORE_SRC "${SCINTILLA_DIR}/src/*.cxx")
+file(GLOB SCINTILLA_LEXLIB_SRC "${SCINTILLA_DIR}/lexlib/*.cxx")
+file(GLOB SCINTILLA_WIN32_SRC "${SCINTILLA_DIR}/win32/*.cxx")
+
+add_library(scintilla STATIC
+    ${SCINTILLA_CORE_SRC}
+    ${SCINTILLA_LEXLIB_SRC}
+    ${SCINTILLA_WIN32_SRC}
+)
+
+target_include_directories(scintilla PUBLIC
+    "${SCINTILLA_DIR}/include"
+    "${SCINTILLA_DIR}/win32"
+    "${SCINTILLA_DIR}/src"
+    "${SCINTILLA_DIR}/lexlib"
+)
+
+if(MSVC)
+    target_compile_definitions(scintilla PUBLIC UNICODE _UNICODE)
+    target_compile_options(scintilla PRIVATE /W3 /permissive-)
+endif()
+
+# ---------------------------------------------------------------------------
+# Lexilla: статическая библиотека
+# ---------------------------------------------------------------------------
+file(GLOB LEXILLA_SRC "${LEXILLA_DIR}/src/*.cxx")
+
+add_library(lexilla STATIC ${LEXILLA_SRC})
+
+target_include_directories(lexilla PUBLIC
+    "${LEXILLA_DIR}/include"
+)
+
+target_link_libraries(lexilla PUBLIC scintilla)
+
+if(MSVC)
+    target_compile_definitions(lexilla PUBLIC UNICODE _UNICODE)
+    target_compile_options(lexilla PRIVATE /W3 /permissive-)
+endif()
+
+# ---------------------------------------------------------------------------
+# Основной исполняемый файл Giga IDE
+# ---------------------------------------------------------------------------
+add_executable(GigaIDE
+    src/main.cpp
+    src/core/application.cpp
+    src/editor/editor_view.cpp
+    src/filesystem/file_io.cpp
+    src/platform/windows/win32_main.cpp
+    resources/GigaIDE.rc
+)
+
+target_include_directories(GigaIDE PRIVATE
+    src
+)
+
+target_link_libraries(GigaIDE PRIVATE
+    scintilla
+    lexilla
+    user32.lib
+    kernel32.lib
+    advapi32.lib
+    comdlg32.lib
+    shell32.lib
+    ole32.lib
+    gdi32.lib
+    comctl32.lib
+)
+
+if(MSVC)
+    target_compile_definitions(GigaIDE PRIVATE
+        UNICODE
+        _UNICODE
+        WINVER=0x0A00          # Windows 10
+        _WIN32_WINNT=0x0A00    # Windows 10
+        _WIN32_WINNT_WIN10=0x0A00
+        NOMINMAX               # не переопределять min/max из Windows.h
+    )
+    target_compile_options(GigaIDE PRIVATE /permissive-)
+endif()
+
+# ---------------------------------------------------------------------------
+# Тесты (опционально, этап после MVP)
+# ---------------------------------------------------------------------------
+if(GIGA_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

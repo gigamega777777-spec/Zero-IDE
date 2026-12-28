@@ -1,0 +1,102 @@
+# Инструкция по сборке Giga IDE (Windows)
+
+## 1. Предварительные требования
+
+| Компонент | Версия | Примечание |
+|-----------|--------|------------|
+| Windows | 10 / 11 | Целевая платформа |
+| MSVC (Visual Studio 2022 или Build Tools) | Любая современная | Компонент "Разработка классических приложений на C++" |
+| CMake | 3.15+ | Генератор проектов MSBuild или Ninja |
+| Git | Любая | Для клонирования Scintilla / Lexilla |
+
+## 2. Получение исходников Scintilla и Lexilla
+
+Giga IDE не включает исходники Scintilla и Lexilla напрямую. Их нужно разместить в `third_party/`.
+
+### Вариант A: Git submodules (рекомендуется)
+
+Из корня репозитория Giga IDE:
+
+```cmd
+git submodule add https://github.com/scintillaorg/scintilla.git third_party/scintilla
+git submodule add https://github.com/scintillaorg/lexilla.git third_party/lexilla
+git submodule update --init --recursive
+```
+
+### Вариант B: Ручная копия
+
+1. Скачайте архивы Scintilla и Lexilla с GitHub.
+2. Распакуйте в `third_party/scintilla` и `third_party/lexilla` соответственно.
+3. Убедитесь, что пути:
+   - `third_party/scintilla/include/Scintilla.h` существует.
+   - `third_party/lexilla/include/ILexer.h` существует.
+
+### Вариант C: Автоматическая загрузка при konfiguratsii (требуется сеть)
+
+```cmd
+cmake -S . -B build -DGIGA_USE_FETCHCONTENT=ON
+```
+
+## 3. Настройка CMake
+
+```cmd
+:: Из корня репозитория Giga IDE
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+```
+
+Параметры:
+- `-G "Visual Studio 17 2022"` — генератор для MSVC (можно заменить на `Ninja`).
+- `-A x64` — архитектура x64 (можно `Win32` для 32-бит).
+- `-DGIGA_USE_FETCHCONTENT=ON` — скачивать Scintilla/Lexilla автоматически.
+- `-DGIGA_BUILD_TESTS=ON` — собирать тесты (планируются, пока пусто).
+
+## 4. Сборка
+
+```cmd
+cmake --build build --config Release
+```
+
+Готовый исполняемый файл:
+```
+build\Release\GigaIDE.exe
+```
+
+Для отладочной сборки замените `Release` на `Debug`.
+
+## 5. Запуск
+
+```cmd
+build\Release\GigaIDE.exe
+```
+
+## 6. Проверка
+
+После запуска должно открыться пустое окно Giga IDE с меню (File, Edit, View, Help) и строкой состояния. Можно открыть файл через `File > Open` или `Ctrl+O`.
+
+## 7. Устранение проблем
+
+### Ошибка: `InitializeScintilla` не найден при линковке
+
+Scintilla должна экспортировать функцию `InitializeScintilla(HINSTANCE)`. Если ваша версия Scintilla называет её иначе:
+
+1. Найдите функцию регистрации оконного класса "Scintilla" в исходниках Scintilla (`scintilla/win32/ScintillaWin.cxx`).
+2. Переименуйте объявление в `src/core/application.h` и вызов в `src/core/application.cpp`.
+3. Либо реализуйте `InitializeScintilla` в `src/platform/windows/win32_main.cpp`.
+
+### Ошибка: `STATUSCLASSNAME` не найден
+
+Требуется подключить `<commctrl.h>` и ссылку на `comctl32.lib`. Уже добавлено в `CMakeLists.txt`.
+
+### Ошибка: ресурсы (.rc) не компилируются
+
+Убедитесь, что в Visual Studio установлен компонент компилятора ресурсов Windows (входит в обычный набор C++).
+
+## 8. Размер и производительность (ориентиры)
+
+- Размер `GigaIDE.exe` (Release): < 5 МБ.
+- Холодный запуск: < 1 с.
+- Рабочий набор в простое: 30–50 МБ.
+
+## 9. Кроссплатформенность (будущее)
+
+Linux-порт планируется через отдельную платформенную подсистему в `src/platform/linux/`. На данный момент собирается только под Windows.

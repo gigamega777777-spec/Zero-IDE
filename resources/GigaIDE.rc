@@ -1,0 +1,57 @@
+// GigaIDE.rc — ресурсы Windows (меню, акселераторы)
+
+#include <windows.h>
+#include "resource.h"
+
+// ===========================================================================
+// Главное меню
+// ===========================================================================
+IDR_MAINMENU MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&New\tCtrl+N",          ID_FILE_NEW
+        MENUITEM "&Open...\tCtrl+O",      ID_FILE_OPEN
+        MENUITEM "&Save\tCtrl+S",         ID_FILE_SAVE
+        MENUITEM "Save &As...\tCtrl+Shift+S", ID_FILE_SAVE_AS
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit\tAlt+F4",         ID_FILE_EXIT
+    END
+    POPUP "&Edit"
+    BEGIN
+        MENUITEM "&Undo\tCtrl+Z",         ID_EDIT_UNDO
+        MENUITEM "&Redo\tCtrl+Y",         ID_EDIT_REDO
+        MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X",          ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C",         ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V",        ID_EDIT_PASTE
+        MENUITEM SEPARATOR
+        MENUITEM "&Select All\tCtrl+A",   ID_EDIT_SELECT_ALL
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&Line Numbers",         ID_VIEW_TOGGLE_LINENUMBERS
+        MENUITEM "&Word Wrap",            ID_VIEW_TOGGLE_WRAP
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&About",                ID_HELP_ABOUT
+    END
+END
+
+// ===========================================================================
+// Акселераторы клавиатуры
+// ===========================================================================
+IDR_MAINACCEL ACCELERATORS
+BEGIN
+    "^N",            ID_FILE_NEW
+    "^O",            ID_FILE_OPEN
+    "^S",            ID_FILE_SAVE
+    "^+S",           ID_FILE_SAVE_AS
+    "^Z",            ID_EDIT_UNDO
+    "^Y",            ID_EDIT_REDO
+    "^X",            ID_EDIT_CUT
+    "^C",            ID_EDIT_COPY
+    "^V",            ID_EDIT_PASTE
+    "^A",            ID_EDIT_SELECT_ALL
+END
