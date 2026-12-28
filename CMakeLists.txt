@@ -96,11 +96,13 @@ endif()
 # ---------------------------------------------------------------------------
 file(GLOB LEXILLA_SRC "${LEXILLA_DIR}/src/*.cxx")
 file(GLOB LEXILLA_LEXLIB_SRC "${LEXILLA_DIR}/lexlib/*.cxx")
+file(GLOB LEXILLA_LEXERS_SRC "${LEXILLA_DIR}/lexers/*.cxx")
 
 message(STATUS "Lexilla src sources: ${LEXILLA_SRC}")
 message(STATUS "Lexilla lexlib sources: ${LEXILLA_LEXLIB_SRC}")
+message(STATUS "Lexilla lexers sources: ${LEXILLA_LEXERS_SRC}")
 
-if(NOT LEXILLA_SRC AND NOT LEXILLA_LEXLIB_SRC)
+if(NOT LEXILLA_SRC AND NOT LEXILLA_LEXLIB_SRC AND NOT LEXILLA_LEXERS_SRC)
     message(FATAL_ERROR
         "Не найдены исходные файлы Lexilla (*.cxx) в ${LEXILLA_DIR}.\n"
         "Проверьте структуру директорий выбранной версии."
@@ -110,6 +112,7 @@ endif()
 add_library(lexilla STATIC
     ${LEXILLA_SRC}
     ${LEXILLA_LEXLIB_SRC}
+    ${LEXILLA_LEXERS_SRC}
 )
 
 target_include_directories(lexilla PUBLIC

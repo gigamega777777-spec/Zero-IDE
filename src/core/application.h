@@ -13,9 +13,9 @@ namespace Giga {
 
 // Регистрация оконных классов Scintilla (включает класс "Scintilla").
 // Предоставляется библиотекой scintilla (win32/ScintillaWin.cxx).
-// Функция имеет C++ linkage (Scintilla — C++ библиотека).
+// Функция имеет C linkage (extern "C" в Scintilla.h).
 // Компилируется статически, поэтому нет __declspec(dllimport).
-bool Scintilla_RegisterClasses(HINSTANCE hInstance);
+extern "C" int Scintilla_RegisterClasses(void *hInstance);
 
 class Application {
 public:
