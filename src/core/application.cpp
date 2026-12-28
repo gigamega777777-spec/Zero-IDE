@@ -10,6 +10,7 @@
 
 #include <string>
 #include <memory>
+#include <filesystem>
 
 namespace Giga {
 
@@ -42,6 +43,12 @@ Application::~Application()
 
 bool Application::Initialize()
 {
+    // 0. Инициализируем Common Controls (требуется для STATUSCLASSNAME / строка состояния).
+    INITCOMMONCONTROLSEX icc = {};
+    icc.dwSize = sizeof(icc);
+    icc.dwICC = ICC_BAR_CLASSES;
+    ::InitCommonControlsEx(&icc);
+
     // 1. Регистрируем оконные классы Scintilla (включает класс "Scintilla").
     if (!Scintilla_RegisterClasses(instance_)) {
         return false;

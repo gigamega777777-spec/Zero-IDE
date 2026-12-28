@@ -85,12 +85,10 @@ add_library(scintilla STATIC
 target_include_directories(scintilla PUBLIC
     "${SCINTILLA_DIR}/include"
     "${SCINTILLA_DIR}/win32"
-    "${SCINTILLA_DIR}/src"
-    "${SCINTILLA_DIR}/lexlib"
 )
 
 if(MSVC)
-    target_compile_definitions(scintilla PUBLIC UNICODE _UNICODE)
+    target_compile_definitions(scintilla PUBLIC UNICODE _UNICODE SCINTILLA_STATIC PLATFORM_WIN32)
     target_compile_options(scintilla PRIVATE /W3 /permissive-)
 endif()
 
@@ -144,6 +142,7 @@ if(MSVC)
     target_compile_definitions(GigaIDE PRIVATE
         UNICODE
         _UNICODE
+        SCINTILLA_STATIC
         WINVER=0x0A00          # Windows 10
         _WIN32_WINNT=0x0A00    # Windows 10
         _WIN32_WINNT_WIN10=0x0A00
