@@ -14,26 +14,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check build environment
+      - name: Verify third_party dependencies exist
         run: |
-          cmake --version
-          where.exe cmake
-          where.exe cl
-          where.exe msbuild
+          Get-ChildItem -Path third_party/scintilla/include/Scintilla.h -ErrorAction Stop
+          Get-ChildItem -Path third_party/lexilla/include/ILexer.h -ErrorAction Stop
 
       - name: Configure CMake (Release, x64)
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release -V
 
       - name: Build Giga IDE
         run: |
-          cmake --build build --config Release --parallel
+          cmake --build build --config Release
 
       - name: Show build directory contents
         run: |
           Get-ChildItem -Path build -Recurse -Depth 3 | Select-Object Name, FullName, Length
 
-      - name: Verify executable
+      - name: Find and verify executable
         run: |
           $exe = Get-ChildItem -Path build -Filter "GigaIDE.exe" -Recurse | Select-Object -First 1
           if (-not $exe) {
