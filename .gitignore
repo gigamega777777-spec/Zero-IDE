@@ -1,0 +1,21 @@
+# Build directory
+build/
+
+# Third-party dependencies (cloned before build, not committed)
+third_party/scintilla/
+third_party/lexilla/
+
+# IDE artifacts
+.vs/
+*.user
+*.suo
+*.opensdf
+*.sdf
+
+# Temporary files
+*.tmp
+*.log
+
+# OS artifacts
+Thumbs.db
+.DS_Store
