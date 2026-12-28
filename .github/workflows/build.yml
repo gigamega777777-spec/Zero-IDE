@@ -14,24 +14,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Checkout Scintilla dependency
-        uses: actions/checkout@v4
-        with:
-          repository: mirror/scintilla
-          ref: rel-5-5-2
-          path: third_party/scintilla
-
-      - name: Checkout Lexilla dependency
-        uses: actions/checkout@v4
-        with:
-          repository: ScintillaOrg/lexilla
-          ref: rel-5-6-0
-          path: third_party/lexilla
-
-      - name: Show third_party contents
-        run: |
-          Get-ChildItem -Path third_party -Recurse -Depth 2 | Select-Object Name, FullName
-
       - name: Check build environment
         run: |
           cmake --version
