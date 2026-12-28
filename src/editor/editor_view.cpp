@@ -4,6 +4,9 @@
 
 #include "filesystem/file_io.h"
 
+#include <ILexer.h>
+#include <Lexilla.h>
+
 #include <string>
 #include <cstring>
 #include <cwctype>
@@ -84,7 +87,7 @@ void EditorView::Configure()
 
     // Табуляция: 4 пробела, использовать пробелы вместо табов.
     SciSend(scintilla_, SCI_SETTABWIDTH, 4, 0);
-    SciSend(scintilla_, SCI_USETABS, 0, 0);
+    SciSend(scintilla_, SCI_SETUSETABS, 0, 0);
     SciSend(scintilla_, SCI_SETINDENT, 4, 0);
 
     // Номера строк (margin 0).
@@ -156,27 +159,32 @@ void EditorView::ApplyLexer(LexerType type)
         return;
     }
 
-    int lexer = SCLEX_NULL;
+    const char* lexerName = nullptr;
     switch (type) {
     case LexerType::HTML:
-        lexer = SCLEX_HTML;
+        lexerName = "html";
         break;
     case LexerType::CSS:
-        lexer = SCLEX_CSS;
+        lexerName = "css";
         break;
     case LexerType::JavaScript:
-        lexer = SCLEX_JAVASCRIPT;
+        lexerName = "javascript";
         break;
     case LexerType::Python:
-        lexer = SCLEX_PYTHON;
+        lexerName = "python";
         break;
     case LexerType::None:
     default:
-        lexer = SCLEX_NULL;
+        lexerName = "null";
         break;
     }
 
-    SciSend(scintilla_, SCI_SETLEXER, lexer, 0);
+    if (lexerName != nullptr) {
+        Scintilla::ILexer5* lexer = Lexilla::CreateLexer(lexerName);
+        if (lexer != nullptr) {
+            SciSend(scintilla_, SCI_SETILEXER, reinterpret_cast<WPARAM>(lexer), 0);
+        }
+    }
 }
 
 LexerType EditorView::DetectLexerByExtension(const std::filesystem::path& path)

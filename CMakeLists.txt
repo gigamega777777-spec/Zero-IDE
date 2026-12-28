@@ -139,6 +139,7 @@ add_executable(GigaIDE
 
 target_include_directories(GigaIDE PRIVATE
     src
+    resources
 )
 
 target_link_libraries(GigaIDE PRIVATE

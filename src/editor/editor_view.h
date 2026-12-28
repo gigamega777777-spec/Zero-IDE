@@ -76,6 +76,7 @@ private:
     int controlId_;
     std::filesystem::path currentPath_;
     bool lineNumbersVisible_;
+    bool wordWrap_;
 
     void ApplyLexer(LexerType type);
     static LexerType DetectLexerByExtension(const std::filesystem::path& path);
