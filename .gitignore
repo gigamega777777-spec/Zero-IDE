@@ -1,9 +1,9 @@
 # Build directory
 build/
 
-# Third-party dependencies (cloned before build, not committed)
-third_party/scintilla/
-third_party/lexilla/
+# Third-party dependencies (committed to repository for offline builds)
+# third_party/scintilla/
+# third_party/lexilla/
 
 # IDE artifacts
 .vs/

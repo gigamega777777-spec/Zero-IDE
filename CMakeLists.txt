@@ -52,23 +52,20 @@ message(STATUS "Lexilla source dir: ${LEXILLA_DIR}")
 # Scintilla: статическая библиотека
 # ---------------------------------------------------------------------------
 file(GLOB SCINTILLA_CORE_SRC "${SCINTILLA_DIR}/src/*.cxx")
-file(GLOB SCINTILLA_LEXLIB_SRC "${SCINTILLA_DIR}/lexlib/*.cxx")
 file(GLOB SCINTILLA_WIN32_SRC "${SCINTILLA_DIR}/win32/*.cxx")
 
 message(STATUS "Scintilla core sources: ${SCINTILLA_CORE_SRC}")
-message(STATUS "Scintilla lexlib sources: ${SCINTILLA_LEXLIB_SRC}")
 message(STATUS "Scintilla win32 sources: ${SCINTILLA_WIN32_SRC}")
 
-if(NOT SCINTILLA_CORE_SRC AND NOT SCINTILLA_LEXLIB_SRC AND NOT SCINTILLA_WIN32_SRC)
+if(NOT SCINTILLA_CORE_SRC AND NOT SCINTILLA_WIN32_SRC)
     message(FATAL_ERROR
         "Не найдены исходные файлы Scintilla (*.cxx) в ${SCINTILLA_DIR}.\n"
-        "Проверьте пути: src/, lexlib/, win32/"
+        "Проверьте пути: src/, win32/"
     )
 endif()
 
 add_library(scintilla STATIC
     ${SCINTILLA_CORE_SRC}
-    ${SCINTILLA_LEXLIB_SRC}
     ${SCINTILLA_WIN32_SRC}
 )
 
@@ -76,7 +73,6 @@ target_include_directories(scintilla PUBLIC
     "${SCINTILLA_DIR}/include"
     "${SCINTILLA_DIR}/win32"
     "${SCINTILLA_DIR}/src"
-    "${SCINTILLA_DIR}/lexlib"
 )
 
 if(MSVC)
