@@ -120,7 +120,6 @@ add_executable(GigaIDE
     src/core/application.cpp
     src/editor/editor_view.cpp
     src/filesystem/file_io.cpp
-    src/platform/windows/win32_main.cpp
     resources/GigaIDE.rc
 )
 

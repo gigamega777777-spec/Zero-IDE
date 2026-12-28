@@ -2,7 +2,10 @@
 
 #include "application.h"
 
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+
 #include <commdlg.h>
+#include <commctrl.h>
 #include <strsafe.h>
 
 #include <string>
@@ -39,8 +42,8 @@ Application::~Application()
 
 bool Application::Initialize()
 {
-    // 1. Инициализируем Scintilla (регистрируем оконный класс "Scintilla").
-    if (!InitializeScintilla(instance_)) {
+    // 1. Регистрируем оконные классы Scintilla (включает класс "Scintilla").
+    if (!Scintilla_RegisterClasses(instance_)) {
         return false;
     }
 
