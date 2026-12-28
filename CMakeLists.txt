@@ -124,6 +124,8 @@ target_include_directories(lexilla PUBLIC
 
 target_link_libraries(lexilla PUBLIC scintilla)
 
+target_compile_features(lexilla PUBLIC cxx_std_20)
+
 if(MSVC)
     target_compile_definitions(lexilla PUBLIC UNICODE _UNICODE)
     target_compile_options(lexilla PRIVATE /W3 /permissive-)
