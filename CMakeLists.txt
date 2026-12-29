@@ -170,7 +170,7 @@ if(MSVC)
         _WIN32_WINNT_WIN10=0x0A00
         NOMINMAX               # не переопределять min/max из Windows.h
     )
-    target_compile_options(GigaIDE PRIVATE /permissive-)
+    target_compile_options(GigaIDE PRIVATE /permissive- /utf-8)
 endif()
 
 # ---------------------------------------------------------------------------
