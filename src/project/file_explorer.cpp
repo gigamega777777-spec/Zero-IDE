@@ -47,13 +47,14 @@ FileExplorer::FileExplorer(HWND parent, HINSTANCE inst, OpenFileFn onOpen)
 
 FileExplorer::~FileExplorer()
 {
-    if (imageList_ != nullptr) {
-        ::ImageList_Destroy(imageList_);
-        imageList_ = nullptr;
-    }
+    // Сначала уничтожаем дерево (оно использует imageList_), затем сам список.
     if (tree_ != nullptr) {
         ::DestroyWindow(tree_);
         tree_ = nullptr;
+    }
+    if (imageList_ != nullptr) {
+        ::ImageList_Destroy(imageList_);
+        imageList_ = nullptr;
     }
 }
 

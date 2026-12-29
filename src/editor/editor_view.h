@@ -79,6 +79,7 @@ private:
     bool wordWrap_;
 
     void ApplyLexer(LexerType type);
+    void ApplyFont();
     static LexerType DetectLexerByExtension(const std::filesystem::path& path);
 };
 

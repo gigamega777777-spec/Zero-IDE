@@ -41,7 +41,10 @@ ZeroIDE/
 │           └── win32_main.cpp  # Платформенно-зависимый код Windows
 ├── resources/
 │   ├── ZeroIDE.rc          # Меню, акселераторы
-│   └── resource.h          # Идентификаторы ресурсов
+│   ├── resource.h          # Идентификаторы ресурсов
+│   └── fonts/
+│       ├── JetBrainsMono-Regular.ttf  # Шрифт (OFL), кладётся рядом с exe
+│       └── OFL.txt                   # Лицензия шрифта
 └── third_party/
     ├── scintilla/          # Исходники Scintilla (склонировать отдельно)
     └── lexilla/            # Исходники Lexilla (склонировать отдельно)
@@ -70,8 +73,9 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 :: 3. Собираем
 cmake --build build --config Release
 
-:: 4. Готовый исполняемый файл:
+:: 4. Готовые файлы (exe и шрифт рядом):
 build\Release\ZeroIDE.exe
+build\Release\JetBrainsMono-Regular.ttf
 ```
 
 Также можно использовать Ninja:
@@ -80,6 +84,13 @@ build\Release\ZeroIDE.exe
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
+
+### Готовый артефакт
+
+GitHub Actions собирает `ZeroIDE.exe` и `JetBrainsMono-Regular.ttf` в архив
+`ZeroIDE-windows-x64.zip`. Распакуйте архив и запустите `ZeroIDE.exe` из этой папки —
+шрифт должен остаться рядом с exe (приложение регистрирует его через
+`AddFontResourceEx` с `FR_PRIVATE`, отдельная установка не нужна).
 
 ### Версии зависимостей (через FetchContent)
 
@@ -128,6 +139,15 @@ cmake --build build
 4. **Scintilla и Lexilla нужно клонировать вручную** в `third_party/` или использовать `-DGIGA_USE_FETCHCONTENT=ON`.
 5. **WebView2 не используется на этапе MVP** — preview через внешний браузер запланировано позже.
 6. **Сборка и запуск проверен только на Windows + MSVC** (CI). В Linux-среде не собирается.
+
+## Проверка после сборки
+
+Подробный чек-лист — в [docs/TESTING.md](docs/TESTING.md). Минимум:
+
+1. Заголовок `Zero IDE`, About открывается.
+2. Терминал (`View > Terminal` или Ctrl+Shift+T): виден приглашение PowerShell, ввод отображается и выполняется. Если окно пустое — `Help > Open log` и проверьте строки `pty: started`, `pty: read`, `pty: write`.
+3. Файловый менеджер (`View > File Explorer` или Ctrl+Shift+E): иконки папок/файлов, двойной клик по файлу открывает его в том же редакторе, окно редактора не дублируется. Если дублирование осталось — приложение в лог пишет все дочерние окна и их rect (`children(...)`), по нему можно точно локализовать причину.
+4. Шрифт JetBrains Mono в редакторе и терминале (артефакт содержит TTF рядом с exe; если шрифт не подхватился, в логе будет `font: bundled font not found`).
 
 ## Лицензия
 

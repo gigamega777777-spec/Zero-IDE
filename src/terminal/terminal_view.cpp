@@ -1,6 +1,8 @@
 // terminal_view.cpp — реализация встроенного терминала (EDIT + ConPTY).
 #include "terminal_view.h"
 
+#include "core/log.h"
+
 #include <commctrl.h>
 
 #include <string>
@@ -61,16 +63,28 @@ bool TerminalView::Start()
 
     edit_ = ::CreateWindowExW(
         0, L"EDIT", L"",
-        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | WS_CLIPSIBLINGS | ES_MULTILINE | ES_AUTOVSCROLL | WS_TABSTOP,
+        WS_CHILD | WS_VSCROLL | WS_HSCROLL | WS_CLIPSIBLINGS |
+            ES_MULTILINE | ES_AUTOVSCROLL | WS_TABSTOP,
         0, 0, 0, 0,
         parent_, nullptr, inst_, this);
-    if (edit_ == nullptr) return false;
+    if (edit_ == nullptr) {
+        LogLine(L"terminal: EDIT creation failed");
+        return false;
+    }
+
+    // Контрол создаётся скрытым: видимость управляется SetVisible/Layout,
+    // иначе он появляется 0×0 в случайном месте при старте.
+    if (visible_) {
+        ::ShowWindow(edit_, SW_SHOW);
+    }
 
     font_ = ::CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                          DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                          CLEARTYPE_QUALITY, FIXED_PITCH, L"JetBrains Mono");
     if (font_ != nullptr) {
         ::SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+    } else {
+        LogLine(L"terminal: CreateFontW(JetBrains Mono) failed");
     }
 
     // Подкласс: перехватываем ввод и отправляем в псевдоконсоль.
@@ -83,12 +97,19 @@ bool TerminalView::Start()
     });
     if (ok && edit_ != nullptr) {
         ResizeTerminal();
+    } else {
+        LogLine(L"terminal: pty start failed");
     }
     return ok;
 }
 
 void TerminalView::AppendOutput(const char* data, std::size_t size)
 {
+    static int logged = 0;
+    if (logged < 50) {
+        ++logged;
+        LogLine(L"terminal: append %lu bytes", static_cast<unsigned long>(size));
+    }
     { // Потокобезопасное накопление в буфер.
         std::lock_guard<std::mutex> lock(mu_);
         pending_.append(data, size);
@@ -170,7 +191,9 @@ LRESULT CALLBACK TerminalView::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
         return 0;
     }
     if (msg == WM_SIZE) {
-        ::MoveWindow(hwnd, 0, 0, LOWORD(lParam), HIWORD(lParam), TRUE);
+        // Размер контрола уже задан родителем (Layout/MoveWindow);
+        // пересчитываем только размер псевдоконсоли.
+        self->ResizeTerminal();
         return 0;
     }
     if (msg == WM_NCDESTROY) {
@@ -209,6 +232,12 @@ void TerminalView::ResizeTerminal()
         int cols = ec.right / (sz.cx > 0 ? sz.cx : 8);
         int rows = ec.bottom / (tm.tmHeight > 0 ? tm.tmHeight : 16);
         ::ReleaseDC(edit_, dc);
+        static int logged = 0;
+        if (logged < 10) {
+            ++logged;
+            LogLine(L"terminal: resize %dx%d (client %ldx%ld)", cols, rows,
+                    static_cast<long>(ec.right), static_cast<long>(ec.bottom));
+        }
         pty_.Resize(cols, rows);
     }
 }

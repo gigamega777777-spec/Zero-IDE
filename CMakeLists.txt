@@ -176,6 +176,14 @@ if(MSVC)
     target_compile_options(ZeroIDE PRIVATE /permissive- /utf-8)
 endif()
 
+# JetBrains Mono кладём рядом с exe: приложение регистрирует его через
+# AddFontResourceEx(FR_PRIVATE), чтобы шрифт работал без установки в систему.
+add_custom_command(TARGET ZeroIDE POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/JetBrainsMono-Regular.ttf"
+        "$<TARGET_FILE_DIR:ZeroIDE>/JetBrainsMono-Regular.ttf"
+    COMMENT "Copy JetBrains Mono font next to ZeroIDE.exe")
+
 # ---------------------------------------------------------------------------
 # Тесты (опционально, этап после MVP)
 # ---------------------------------------------------------------------------

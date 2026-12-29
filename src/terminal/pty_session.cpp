@@ -1,11 +1,59 @@
 // pty_session.cpp — реализация ConPTY (Windows 10 1809+).
 #include "pty_session.h"
 
+#include "core/log.h"
+
 #include <cstdlib>
 #include <thread>
 #include <vector>
 
 namespace Giga::Terminal {
+
+namespace {
+
+// Короткий представление UTF-8 для журнала: без управляющих символов,
+// с ограничением длины. Не используется для вывода, только для лога.
+std::wstring PreviewUtf8(const std::string& utf8, int maxChars)
+{
+    if (utf8.empty()) {
+        return L"";
+    }
+    int wlen = ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                                    nullptr, 0);
+    if (wlen <= 0) {
+        return L"";
+    }
+    std::wstring wide(static_cast<std::size_t>(wlen), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                          wide.data(), wlen);
+
+    std::wstring out;
+    out.reserve(wide.size());
+    for (wchar_t ch : wide) {
+        if (static_cast<int>(out.size()) >= maxChars) {
+            out += L"…";
+            break;
+        }
+        if (ch == L'\n' || ch == L'\r' || ch == L'\t') {
+            out.push_back(ch);
+        } else if (ch < 0x20 || ch == 0x7F) {
+            out.push_back(L'.');
+        } else {
+            out.push_back(ch);
+        }
+    }
+    return out;
+}
+
+void ClosePipeHandle(HANDLE& h)
+{
+    if (h != nullptr) {
+        ::CloseHandle(h);
+        h = nullptr;
+    }
+}
+
+} // namespace
 
 DWORD WINAPI PtySession::ReaderThread(void* param)
 {
@@ -13,6 +61,7 @@ DWORD WINAPI PtySession::ReaderThread(void* param)
 
     std::vector<char> buf(8192);
     std::string pending; // непреобразованные байты UTF-16LE (0..3)
+    int logged = 0;
 
     while (self->running_.load()) {
         DWORD read = 0;
@@ -54,17 +103,33 @@ DWORD WINAPI PtySession::ReaderThread(void* param)
             units.push_back(wc);
         }
         pending.erase(0, i);
-        if (units.empty()) continue;
+        if (units.empty()) {
+            continue;
+        }
 
         std::string utf8(units.size() * 4 + 4, '\0');
         const int need = ::WideCharToMultiByte(CP_UTF8, 0, units.data(), static_cast<int>(units.size()),
                                               utf8.data(), static_cast<int>(utf8.size()), nullptr, nullptr);
-        if (need <= 0) continue;
+        if (need <= 0) {
+            continue;
+        }
         utf8.resize(static_cast<std::size_t>(need));
+
+        if (logged < 50) {
+            ++logged;
+            if (logged <= 3) {
+                LogLine(L"pty: read %lu bytes preview=%s", read, PreviewUtf8(utf8, 200).c_str());
+            } else {
+                LogLine(L"pty: read %lu bytes", read);
+            }
+        }
+
         if (self->onOutput_) {
             self->onOutput_(utf8.data(), utf8.size());
         }
     }
+
+    LogLine(L"pty: reader stopped (logged=%d)", logged);
     return 0;
 }
 
@@ -81,30 +146,42 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
 
     HANDLE inR = nullptr, inW = nullptr;
     HANDLE outR = nullptr, outW = nullptr;
-    if (!::CreatePipe(&inR, &inW, nullptr, 0)) return false;
+    if (!::CreatePipe(&inR, &inW, nullptr, 0)) {
+        LogLine(L"pty: CreatePipe(input) failed: %lu", ::GetLastError());
+        return false;
+    }
     if (!::CreatePipe(&outR, &outW, nullptr, 0)) {
+        LogLine(L"pty: CreatePipe(output) failed: %lu", ::GetLastError());
         ::CloseHandle(inR);
         ::CloseHandle(inW);
         return false;
     }
-    // Неиспользуемые концы закрываем в родителе.
-    ::CloseHandle(inR);
-    ::CloseHandle(outW);
 
+    // Концы пайлов:
+    //   вход:  inR — чтение (псевдоконсоль), inW — запись (приложение);
+    //   выход: outR — чтение (приложение), outW — запись (псевдоконсоль).
+    // CreatePseudoConsole получает конец ЧТЕНИЯ входа и конец ЗАПИСИ выхода.
     COORD size{120, 30};
-    if (!::CreatePseudoConsole(size, inW, outR, 0, &pc_)) {
+    if (!::CreatePseudoConsole(size, inR, outW, 0, &pc_)) {
+        LogLine(L"pty: CreatePseudoConsole failed: %lu", ::GetLastError());
+        ::CloseHandle(inR);
         ::CloseHandle(inW);
         ::CloseHandle(outR);
+        ::CloseHandle(outW);
         return false;
     }
+
+    hInR_ = inR;
+    hOutW_ = outW;
     hInW_ = inW;
     hOutR_ = outR;
 
-    // Дочерний процесс не должен наследовать хендлы pipe — они нужны
-    // только родителю для связи с псевдоконсолью. Иначе ReadFile может
-    // не получить EOF и вывод не доходит до родителя.
+    // Дочерний процесс не должен наследовать pipe-хэндлы: они нужны
+    // псевдоконсоли/приложению, а не дочернему процессу.
+    ::SetHandleInformation(inR, HANDLE_FLAG_INHERIT, 0);
     ::SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0);
     ::SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
+    ::SetHandleInformation(outW, HANDLE_FLAG_INHERIT, 0);
 
     STARTUPINFOEXW si = {};
     // При EXTENDED_STARTUPINFO_PRESENT cb — размер STARTUPINFOEX.
@@ -113,38 +190,30 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     // Двухступенчатое создание списка атрибутов (сначала размер, потом буфер).
     SIZE_T attrSize = 0;
     if (!::InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize)) {
-        ::ClosePseudoConsole(pc_);
-        pc_ = nullptr;
-        hInW_ = nullptr;
-        hOutR_ = nullptr;
+        LogLine(L"pty: InitializeProcThreadAttributeList(size) failed: %lu", ::GetLastError());
+        CleanupHandles();
         return false;
     }
     LPPROC_THREAD_ATTRIBUTE_LIST attrList = static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(
         std::malloc(attrSize));
     if (attrList == nullptr) {
-        ::ClosePseudoConsole(pc_);
-        pc_ = nullptr;
-        hInW_ = nullptr;
-        hOutR_ = nullptr;
+        LogLine(L"pty: malloc(attrList) failed");
+        CleanupHandles();
         return false;
     }
     if (!::InitializeProcThreadAttributeList(attrList, 1, 0, &attrSize)) {
+        LogLine(L"pty: InitializeProcThreadAttributeList failed: %lu", ::GetLastError());
         std::free(attrList);
-        ::ClosePseudoConsole(pc_);
-        pc_ = nullptr;
-        hInW_ = nullptr;
-        hOutR_ = nullptr;
+        CleanupHandles();
         return false;
     }
 
     if (!::UpdateProcThreadAttribute(attrList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
                                     pc_, sizeof(HPCON), nullptr, nullptr)) {
+        LogLine(L"pty: UpdateProcThreadAttribute failed: %lu", ::GetLastError());
         ::DeleteProcThreadAttributeList(attrList);
         std::free(attrList);
-        ::ClosePseudoConsole(pc_);
-        pc_ = nullptr;
-        hInW_ = nullptr;
-        hOutR_ = nullptr;
+        CleanupHandles();
         return false;
     }
     si.lpAttributeList = attrList;
@@ -154,7 +223,7 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     cmdBuf.push_back(L'\0');
 
     PROCESS_INFORMATION pi = {};
-    const BOOL ok = ::CreateProcessW(
+    const BOOL created = ::CreateProcessW(
         exe.c_str(), cmdBuf.data(), nullptr, nullptr, TRUE,
         EXTENDED_STARTUPINFO_PRESENT, nullptr,
         cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi);
@@ -162,23 +231,33 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     ::DeleteProcThreadAttributeList(attrList);
     std::free(attrList);
 
-    if (!ok) {
-        ::ClosePseudoConsole(pc_);
-        pc_ = nullptr;
-        hInW_ = nullptr;
-        hOutR_ = nullptr;
+    if (!created) {
+        LogLine(L"pty: CreateProcessW failed: %lu", ::GetLastError());
+        CleanupHandles();
         return false;
     }
+
     proc_ = pi.hProcess;
+    ::CloseHandle(pi.hThread);
 
     running_.store(true);
     reader_ = std::thread([this]() { ReaderThread(this); });
+    LogLine(L"pty: started pid=%llu", static_cast<unsigned long long>(pi.dwProcessId));
     return true;
 }
 
 void PtySession::Write(const std::string& data)
 {
-    if (hInW_ == nullptr || data.empty()) return;
+    if (hInW_ == nullptr || data.empty()) {
+        return;
+    }
+
+    static int logged = 0;
+    if (logged < 20) {
+        ++logged;
+        LogLine(L"pty: write %lu bytes preview=%s", static_cast<unsigned long>(data.size()),
+                PreviewUtf8(data, 80).c_str());
+    }
 
     // В псевдоконсоль ввод передаётся в UTF-16LE.
     const int wlen = ::MultiByteToWideChar(CP_UTF8, 0, data.data(), static_cast<int>(data.size()), nullptr, 0);
@@ -187,13 +266,27 @@ void PtySession::Write(const std::string& data)
     ::MultiByteToWideChar(CP_UTF8, 0, data.data(), static_cast<int>(data.size()), wide.data(), wlen);
 
     DWORD written = 0;
-    ::WriteFile(hInW_, wide.data(), static_cast<DWORD>(wide.size() * sizeof(wchar_t)), &written, nullptr);
+    if (!::WriteFile(hInW_, wide.data(), static_cast<DWORD>(wide.size() * sizeof(wchar_t)), &written, nullptr)) {
+        LogLine(L"pty: WriteFile failed: %lu", ::GetLastError());
+    }
 }
 
 void PtySession::Resize(int cols, int rows)
 {
     if (pc_ == nullptr) return;
     ::ResizePseudoConsole(pc_, COORD{static_cast<SHORT>(cols), static_cast<SHORT>(rows)});
+}
+
+void PtySession::CleanupHandles()
+{
+    if (pc_ != nullptr) {
+        ::ClosePseudoConsole(pc_);
+        pc_ = nullptr;
+    }
+    ClosePipeHandle(hInW_);
+    ClosePipeHandle(hOutR_);
+    ClosePipeHandle(hInR_);
+    ClosePipeHandle(hOutW_);
 }
 
 void PtySession::Stop()
@@ -212,13 +305,7 @@ void PtySession::Stop()
         reader_.join();
     }
 
-    if (pc_ != nullptr) {
-        // Псевдоконсоль владеет pipe-концами: закрываем только её.
-        ::ClosePseudoConsole(pc_);
-        pc_ = nullptr;
-    }
-    hInW_ = nullptr;
-    hOutR_ = nullptr;
+    CleanupHandles();
 }
 
 } // namespace Giga::Terminal

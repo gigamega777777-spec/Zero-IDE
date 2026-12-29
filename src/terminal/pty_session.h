@@ -32,6 +32,9 @@ public:
     void Resize(int cols, int rows);
     void Stop();
 
+    // Закрывает псевдоконсоль и все pipe-хэндлы (идемпотентно).
+    void CleanupHandles();
+
     bool IsRunning() const noexcept { return running_.load(); }
 
 private:

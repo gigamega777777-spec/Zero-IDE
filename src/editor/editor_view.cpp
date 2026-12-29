@@ -2,6 +2,7 @@
 
 #include "editor_view.h"
 
+#include "core/log.h"
 #include "filesystem/file_io.h"
 
 #include <ILexer.h>
@@ -107,6 +108,23 @@ void EditorView::Configure()
     // Цвета по умолчанию.
     SciSend(scintilla_, SCI_STYLESETFORE, STYLE_DEFAULT, 0x000000); // чёрный текст
     SciSend(scintilla_, SCI_STYLESETBACK, STYLE_DEFAULT, 0xFFFFFF); // белый фон
+
+    ApplyFont();
+    LogLine(L"editor: JetBrains Mono 10 applied to all styles");
+}
+
+void EditorView::ApplyFont()
+{
+    if (scintilla_ == nullptr) {
+        return;
+    }
+    // ВАЖНО: SCI_STYLESETFONT принимает const char* (не wchar_t*).
+    // Широкая строка обрезалась бы до первого NUL, и шрифт не применялся бы.
+    static const char kFontName[] = "JetBrains Mono";
+    for (int style = 0; style < STYLE_MAX; ++style) {
+        SciSend(scintilla_, SCI_STYLESETFONT, style, reinterpret_cast<LPARAM>(kFontName));
+        SciSend(scintilla_, SCI_STYLESETSIZE, style, 10);
+    }
 }
 
 void EditorView::SetLineNumbersVisible(bool visible)
@@ -183,6 +201,7 @@ void EditorView::ApplyLexer(LexerType type)
         ILexer5* lexer = CreateLexer(lexerName);
         if (lexer != nullptr) {
             SciSend(scintilla_, SCI_SETILEXER, reinterpret_cast<WPARAM>(lexer), 0);
+            ApplyFont();
         }
     }
 }

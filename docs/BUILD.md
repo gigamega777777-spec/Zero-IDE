@@ -63,10 +63,14 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ```
 
-Готовый исполняемый файл:
+Готовые файлы:
 ```
 build\Release\ZeroIDE.exe
+build\Release\JetBrainsMono-Regular.ttf
 ```
+
+Артефакт GitHub Actions (`ZeroIDE-windows-x64.zip`) содержит оба файла; запускайте
+`ZeroIDE.exe` из распакованной папки, чтобы шрифт был рядом с exe.
 
 Для отладочной сборки замените `Release` на `Debug`.
 
@@ -79,6 +83,8 @@ build\Release\ZeroIDE.exe
 ## 6. Проверка
 
 После запуска должно открыться пустое окно Zero IDE с меню (File, Edit, View, Help) и строкой состояния. Можно открыть файл через `File > Open` или `Ctrl+O`.
+
+Терминал и файловый менеджер проверяются по чек-листу в [TESTING.md](TESTING.md). Диагностический журнал пишется в `%TEMP%\ZeroIDE.log`; откройте его через `Help > Open log` (Ctrl+Shift+L). В журнале есть строки `font: registered`, `pty: started`, `pty: read`, `pty: write`, а также `layout(...)` со списком дочерних окон — по ним локализуются пустой терминал, отсутствие шрифта и дублирование окон.
 
 ## 7. Устранение проблем
 

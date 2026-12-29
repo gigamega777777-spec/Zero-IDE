@@ -10,11 +10,14 @@
 
 #include <commdlg.h>
 #include <commctrl.h>
+#include <shellapi.h>
 #include <strsafe.h>
 
 #include <string>
 #include <memory>
 #include <filesystem>
+
+#include "core/log.h"
 
 namespace Giga {
 
@@ -24,6 +27,29 @@ const wchar_t kMainWindowClass[] = L"ZeroIDE.MainWindow";
 
 // Идентификатор пользовательских данных окна, в котором храним указатель на Application.
 constexpr intptr_t kGwlpUserDataApp = 0;
+
+// Регистрирует JetBrains Mono, положенный рядом с exe (CI кладёт его туда же).
+void LoadBundledFont()
+{
+    wchar_t exePath[MAX_PATH] = {};
+    const DWORD n = ::GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) {
+        Diag::LogLine(L"font: exe path unavailable");
+        return;
+    }
+    const std::filesystem::path fontPath =
+        std::filesystem::path(exePath).parent_path() / L"JetBrainsMono-Regular.ttf";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(fontPath, ec)) {
+        Diag::LogLine(L"font: bundled font not found: %s", fontPath.c_str());
+        return;
+    }
+    if (!::AddFontResourceExW(fontPath.c_str(), FR_PRIVATE, nullptr)) {
+        Diag::LogLine(L"font: AddFontResourceEx failed: %lu", ::GetLastError());
+        return;
+    }
+    Diag::LogLine(L"font: registered %s", fontPath.c_str());
+}
 
 } // namespace
 
@@ -53,6 +79,9 @@ Application::~Application()
 
 bool Application::Initialize()
 {
+    Diag::LogLine(L"app: init start");
+    LoadBundledFont();
+
     // 0. Инициализируем Common Controls (требуется для STATUSCLASSNAME / строка состояния).
     INITCOMMONCONTROLSEX icc = {};
     icc.dwSize = sizeof(icc);
@@ -89,11 +118,18 @@ bool Application::Initialize()
     if (explorer_ != nullptr) {
         explorer_->SetRoot(std::filesystem::current_path());
         explorer_->SetVisible(false);
+        Diag::LogLine(L"app: explorer created");
+    } else {
+        Diag::LogLine(L"app: explorer creation failed");
     }
     terminal_ = std::make_unique<Terminal::TerminalView>(mainWnd_, instance_);
     if (terminal_ != nullptr) {
         terminal_->SetVisible(false);
-        terminal_->Start();
+        if (!terminal_->Start()) {
+            Diag::LogLine(L"app: terminal start failed");
+        }
+    } else {
+        Diag::LogLine(L"app: terminal creation failed");
     }
 
     // 6. Показываем окно.
@@ -102,6 +138,9 @@ bool Application::Initialize()
 
     UpdateTitle();
     UpdateStatusBar();
+
+    Diag::LogLine(L"app: initialized");
+    LogLayoutState(L"init");
 
     return true;
 }
@@ -274,6 +313,16 @@ void Application::OnCommand(WORD commandId)
     case ID_VIEW_TOGGLE_TERMINAL:
         ToggleTerminal();
         break;
+    case ID_HELP_LOG: {
+        const std::wstring path = Diag::LogPath();
+        if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            ::ShellExecuteW(mainWnd_, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        } else {
+            ::MessageBoxW(mainWnd_, (L"Журнал ещё не создан:\n" + path).c_str(),
+                          L"Журнал", MB_OK | MB_ICONINFORMATION);
+        }
+        break;
+    }
     case ID_HELP_ABOUT:
         ::MessageBoxW(mainWnd_,
                       L"Zero IDE — минималистичная среда разработчика.\n"
@@ -496,6 +545,36 @@ void Application::Layout()
     ::UpdateWindow(mainWnd_);
 }
 
+void Application::LogLayoutState(const wchar_t* reason)
+{
+    if (mainWnd_ == nullptr) {
+        return;
+    }
+    RECT rc{};
+    ::GetClientRect(mainWnd_, &rc);
+    Diag::LogLine(L"layout(%s): client=%ldx%ld explorer=%d terminal=%d",
+                  reason, static_cast<long>(rc.right), static_cast<long>(rc.bottom),
+                  explorerVisible_ ? 1 : 0, terminalVisible_ ? 1 : 0);
+
+    auto logChild = [](const wchar_t* name, HWND h) {
+        if (h == nullptr) {
+            Diag::LogLine(L"  %s: null", name);
+            return;
+        }
+        RECT r{};
+        if (::GetWindowRect(h, &r)) {
+            Diag::LogLine(L"  %s hwnd=%llu rect=(%ld,%ld,%ld,%ld)", name,
+                          static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(h)),
+                          static_cast<long>(r.left), static_cast<long>(r.top),
+                          static_cast<long>(r.right), static_cast<long>(r.bottom));
+        }
+    };
+    logChild(L"editor", editor_ ? editor_->Handle() : nullptr);
+    logChild(L"explorer", explorer_ ? explorer_->Handle() : nullptr);
+    logChild(L"terminal", terminal_ ? terminal_->Handle() : nullptr);
+    Diag::LogChildren(mainWnd_, reason);
+}
+
 void Application::ToggleExplorer()
 {
     explorerVisible_ = !explorerVisible_;
@@ -506,6 +585,9 @@ void Application::ToggleExplorer()
         }
     }
     Layout();
+    LogLayoutState(L"explorer");
+    ::RedrawWindow(mainWnd_, nullptr, nullptr,
+                   RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
 
 void Application::ToggleTerminal()
@@ -518,6 +600,9 @@ void Application::ToggleTerminal()
         }
     }
     Layout();
+    LogLayoutState(L"terminal");
+    ::RedrawWindow(mainWnd_, nullptr, nullptr,
+                   RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
 
 bool Application::OpenInEditor(const std::filesystem::path& path)

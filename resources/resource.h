@@ -31,6 +31,7 @@
 
 // Команда Help
 #define ID_HELP_ABOUT         40030
+#define ID_HELP_LOG           40031
 
 // Идентификатор дочернего окна редактора
 #define IDC_EDITOR            50001

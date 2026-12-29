@@ -80,6 +80,7 @@ private:
     void Layout();
     void ToggleExplorer();
     void ToggleTerminal();
+    void LogLayoutState(const wchar_t* reason);
     bool OpenInEditor(const std::filesystem::path& path);
 };
 
