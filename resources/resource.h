@@ -26,6 +26,8 @@
 // Команды меню View
 #define ID_VIEW_TOGGLE_LINENUMBERS 40020
 #define ID_VIEW_TOGGLE_WRAP       40021
+#define ID_VIEW_TOGGLE_EXPLORER   40022
+#define ID_VIEW_TOGGLE_TERMINAL   40023
 
 // Команда Help
 #define ID_HELP_ABOUT         40030

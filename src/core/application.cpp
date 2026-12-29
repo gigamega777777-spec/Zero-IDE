@@ -3,6 +3,8 @@
 #include "application.h"
 
 #include "resource.h"
+#include "project/file_explorer.h"
+#include "terminal/terminal_view.h"
 
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
@@ -72,6 +74,20 @@ bool Application::Initialize()
     // 5. Создаём редактор.
     if (!CreateEditor()) {
         return false;
+    }
+
+    // 5b. Панель файлов (дерево) и терминал — по умолчанию скрыты.
+    explorer_ = std::make_unique<Project::FileExplorer>(
+        mainWnd_, instance_,
+        [this](const std::filesystem::path& p) { return OpenInEditor(p); });
+    if (explorer_ != nullptr) {
+        explorer_->SetRoot(std::filesystem::current_path());
+        explorer_->SetVisible(false);
+    }
+    terminal_ = std::make_unique<Terminal::TerminalView>(mainWnd_, instance_);
+    if (terminal_ != nullptr) {
+        terminal_->SetVisible(false);
+        terminal_->Start();
     }
 
     // 6. Показываем окно.
@@ -168,10 +184,7 @@ LRESULT CALLBACK Application::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
 
     switch (msg) {
     case WM_SIZE:
-        app->ResizeEditor();
-        if (app->statusBar_ != nullptr) {
-            ::SendMessageW(app->statusBar_, WM_SIZE, wParam, lParam);
-        }
+        app->Layout();
         return 0;
 
     case WM_COMMAND:
@@ -248,6 +261,12 @@ void Application::OnCommand(WORD commandId)
         if (editor_) {
             editor_->SetWordWrap(!editor_->IsWordWrap());
         }
+        break;
+    case ID_VIEW_TOGGLE_EXPLORER:
+        app->ToggleExplorer();
+        break;
+    case ID_VIEW_TOGGLE_TERMINAL:
+        app->ToggleTerminal();
         break;
     case ID_HELP_ABOUT:
         ::MessageBoxW(mainWnd_,
@@ -431,6 +450,65 @@ void Application::ResizeEditor()
                  clientRect.right - clientRect.left,
                  clientRect.bottom - clientRect.top - statusHeight,
                  TRUE);
+}
+
+void Application::Layout()
+{
+    if (mainWnd_ == nullptr) return;
+
+    RECT rc = {};
+    ::GetClientRect(mainWnd_, &rc);
+    const int clientW = rc.right - rc.left;
+    const int clientH = rc.bottom - rc.top;
+    const int statusH = 20;
+    const int contentH = clientH - statusH; // область выше строки состояния
+
+    int x = 0, w = clientW, h = contentH;
+
+    if (explorerVisible_ && explorer_) {
+        ::MoveWindow(explorer_->Handle(), 0, 0, kExplorerWidth, contentH, TRUE);
+        x = kExplorerWidth;
+        w -= kExplorerWidth;
+    }
+    if (terminalVisible_ && terminal_) {
+        ::MoveWindow(terminal_->Handle(), x, contentH - kTerminalHeight, w, kTerminalHeight, TRUE);
+        h -= kTerminalHeight;
+        terminal_->ResizeTerminal();
+    }
+    if (editor_) {
+        ::MoveWindow(editor_->Handle(), x, 0, w, h, TRUE);
+    }
+    if (statusBar_ != nullptr) {
+        ::MoveWindow(statusBar_, 0, contentH, clientW, statusH, TRUE);
+        ::SendMessageW(statusBar_, WM_SIZE, 0, 0);
+    }
+}
+
+void Application::ToggleExplorer()
+{
+    explorerVisible_ = !explorerVisible_;
+    if (explorer_) explorer_->SetVisible(explorerVisible_);
+    Layout();
+}
+
+void Application::ToggleTerminal()
+{
+    terminalVisible_ = !terminalVisible_;
+    if (terminal_) terminal_->SetVisible(terminalVisible_);
+    Layout();
+}
+
+bool Application::OpenInEditor(const std::filesystem::path& path)
+{
+    if (!editor_) return false;
+    if (editor_->OpenFile(path)) {
+        UpdateTitle();
+        UpdateStatusBar();
+        return true;
+    }
+    ::MessageBoxW(mainWnd_, L"Не удалось открыть файл.", L"Ошибка",
+                  MB_OK | MB_ICONERROR);
+    return false;
 }
 
 } // namespace Giga

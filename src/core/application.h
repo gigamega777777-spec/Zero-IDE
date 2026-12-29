@@ -6,10 +6,12 @@
 #include <windows.h>
 #include <string>
 #include <memory>
+#include <filesystem>
 
 #include "editor/editor_view.h"
 
-namespace Giga {
+namespace Giga::Project { class FileExplorer; }
+namespace Giga::Terminal { class TerminalView; }
 
 // Регистрация оконных классов Scintilla (включает класс "Scintilla").
 // Предоставляется библиотекой scintilla (win32/ScintillaWin.cxx).
@@ -38,6 +40,12 @@ private:
     HWND mainWnd_ = nullptr;
     HWND statusBar_ = nullptr;
     std::unique_ptr<Editor::EditorView> editor_;
+    std::unique_ptr<Project::FileExplorer> explorer_;
+    std::unique_ptr<Terminal::TerminalView> terminal_;
+    bool explorerVisible_ = false;
+    bool terminalVisible_ = false;
+    static constexpr int kExplorerWidth = 240;
+    static constexpr int kTerminalHeight = 180;
 
     HACCEL accelTable_ = nullptr;
 
@@ -65,6 +73,12 @@ private:
 
     // Установить редактору размер по размеру клиентской области.
     void ResizeEditor();
+
+    // Раскладка: редактор + панель файлов (слева) + терминал (снизу) + строка состояния.
+    void Layout();
+    void ToggleExplorer();
+    void ToggleTerminal();
+    bool OpenInEditor(const std::filesystem::path& path);
 };
 
 } // namespace Giga

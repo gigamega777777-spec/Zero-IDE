@@ -1,0 +1,188 @@
+// file_explorer.cpp — реализация дерева файлов (TVM_INSERTITEM + SysTreeView32).
+#include "file_explorer.h"
+
+#include <commctrl.h>
+
+#include <algorithm>
+#include <cwchar>
+#include <cwctype>
+
+namespace Giga::Project {
+
+namespace {
+
+constexpr int kRootIndex = 0;
+
+int ItemData(HWND tree, HTREEITEM item)
+{
+    TVITEMW tvi = {};
+    tvi.mask = TVIF_PARAM;
+    tvi.hItem = item;
+    if (!::TreeView_GetItem(tree, &tvi)) return -1;
+    return static_cast<int>(tvi.lParam);
+}
+
+// Вставка элемента в дерево. Возвращает HTREEITEM или nullptr.
+HTREEITEM InsertItem(HWND tree, HTREEITEM parent, const std::wstring& text, int lParam, int image)
+{
+    TVITEMW tvi = {};
+    tvi.mask = TVIF_TEXT | TVIF_PARAM | TVIF_IMAGE;
+    tvi.pszText = const_cast<wchar_t*>(text.c_str());
+    tvi.cchTextMax = static_cast<int>(std::wcslen(text.c_str()));
+    tvi.iImage = image;
+    tvi.lParam = static_cast<LPARAM>(lParam);
+    return reinterpret_cast<HTREEITEM>(
+        ::SendMessageW(tree, TVM_INSERTITEM, reinterpret_cast<WPARAM>(TVI_LAST), reinterpret_cast<LPARAM>(&tvi)));
+}
+
+} // namespace
+
+FileExplorer::FileExplorer(HWND parent, HINSTANCE inst, OpenFileFn onOpen)
+    : parent_(parent)
+    , inst_(inst)
+    , onOpen_(std::move(onOpen))
+{
+    Init();
+}
+
+FileExplorer::~FileExplorer()
+{
+    if (tree_ != nullptr) {
+        ::DestroyWindow(tree_);
+        tree_ = nullptr;
+    }
+}
+
+bool FileExplorer::SetRoot(const std::filesystem::path& root)
+{
+    if (tree_ == nullptr) return false;
+    root_ = root;
+    std::error_code ec;
+    root_ = std::filesystem::absolute(root_, ec);
+    items_.clear();
+    expanded_.clear();
+    ::TreeView_DeleteAllItems(tree_);
+
+    items_.push_back(root_);
+    expanded_.push_back(false);
+    HTREEITEM rootItem = InsertItem(tree_, TVI_ROOT,
+        root_.filename().empty() ? root_.wstring() : root_.filename().wstring(),
+        kRootIndex, -1);
+    if (rootItem == nullptr) return false;
+    PopulateChildren(rootItem, root_);
+    ::TreeView_Expand(tree_, rootItem, TVE_EXPAND);
+    return true;
+}
+
+void FileExplorer::Init()
+{
+    INITCOMMONCONTROLSEX icc = {};
+    icc.dwSize = sizeof(icc);
+    icc.dwICC = ICC_TREELVIEW_CLASSES;
+    ::InitCommonControlsEx(&icc);
+
+    tree_ = ::CreateWindowExW(
+        0, L"SysTreeView32", L"",
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL |
+            TVS_HASBUTTONS | TVS_LINESATROOT | TVS_SHOWSELALWAYS | TVS_TRACKSELECT,
+        0, 0, 0, 0,
+        parent_, nullptr, inst_, nullptr);
+    if (tree_ == nullptr) return;
+
+    ::SetWindowSubclass(tree_, &FileExplorer::SubclassProc, 1, 0);
+    ::SendMessageW(tree_, WM_SETFONT, reinterpret_cast<WPARAM>(::GetStockObject(DEFAULT_GUI_FONT)), 0);
+    ::SendMessageW(tree_, TVM_SETEXTENDEDSTYLE, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
+}
+
+LRESULT CALLBACK FileExplorer::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                           DWORD_PTR, DWORD_PTR)
+{
+    auto* self = reinterpret_cast<FileExplorer*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (self == nullptr && msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        self = reinterpret_cast<FileExplorer*>(cs->lpCreateParams);
+        ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        return ::DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+    if (self == nullptr) return ::DefWindowProcW(hwnd, msg, wParam, lParam);
+    return self->HandleMsg(hwnd, msg, wParam, lParam);
+}
+
+LRESULT CALLBACK FileExplorer::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg) {
+    case WM_NOTIFY: {
+        auto* nm = reinterpret_cast<NMHDR*>(lParam);
+        OnNotify(nm);
+        return TRUE;
+    }
+    case WM_SIZE:
+        ::MoveWindow(hwnd, 0, 0, LOWORD(lParam), HIWORD(lParam), TRUE);
+        return 0;
+    default:
+        break;
+    }
+    return ::DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+void FileExplorer::OnNotify(NMHDR* nm)
+{
+    if (nm->code == NM_DBLCLK) {
+        auto* nd = reinterpret_cast<NMITEMACTIVATE*>(nm);
+        OpenItem(nd->itemNew);
+    }
+}
+
+void FileExplorer::PopulateChildren(HTREEITEM parentItem, const std::filesystem::path& dir)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) return;
+
+    std::vector<std::filesystem::directory_entry> entries;
+    for (auto& e : std::filesystem::directory_iterator(dir, ec)) {
+        entries.push_back(e);
+    }
+    std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+        std::error_code ea, eb;
+        bool ad = std::filesystem::is_directory(a.path(), ea);
+        bool bd = std::filesystem::is_directory(b.path(), eb);
+        if (ad != bd) return ad; // папки первыми
+        return a.path().filename().wstring() < b.path().filename().wstring();
+    });
+
+    for (auto& e : entries) {
+        std::error_code ec2;
+        bool isDir = std::filesystem::is_directory(e.path(), ec2);
+        int idx = static_cast<int>(items_.size());
+        items_.push_back(e.path());
+        expanded_.push_back(false);
+
+        HTREEITEM it = InsertItem(tree_, parentItem, e.path().filename().wstring(), idx, -1);
+        if (it == nullptr) {
+            items_.pop_back();
+            expanded_.pop_back();
+            continue;
+        }
+        if (isDir) {
+            PopulateChildren(it, e.path()); // лениво? — рекурсивно (MVP)
+        }
+    }
+}
+
+void FileExplorer::OpenItem(HTREEITEM item)
+{
+    if (item == nullptr) return;
+    int idx = ItemData(tree_, item);
+    if (idx < 0 || idx >= static_cast<int>(items_.size())) return;
+    std::error_code ec;
+    if (std::filesystem::is_directory(items_[idx], ec)) return;
+    if (onOpen_) onOpen_(items_[idx]);
+}
+
+void FileExplorer::SetVisible(bool visible)
+{
+    visible_ = visible;
+    if (tree_ != nullptr) ::ShowWindow(tree_, visible ? SW_SHOW : SW_HIDE);
+}
+
+} // namespace Giga::Project

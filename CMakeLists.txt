@@ -139,6 +139,9 @@ add_executable(GigaIDE
     src/core/application.cpp
     src/editor/editor_view.cpp
     src/filesystem/file_io.cpp
+    src/project/file_explorer.cpp
+    src/terminal/pty_session.cpp
+    src/terminal/terminal_view.cpp
     resources/GigaIDE.rc
 )
 

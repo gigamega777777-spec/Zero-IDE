@@ -32,6 +32,9 @@ BEGIN
     BEGIN
         MENUITEM "&Line Numbers",         ID_VIEW_TOGGLE_LINENUMBERS
         MENUITEM "&Word Wrap",            ID_VIEW_TOGGLE_WRAP
+        MENUITEM SEPARATOR
+        MENUITEM "&File Explorer\tCtrl+Shift+E", ID_VIEW_TOGGLE_EXPLORER
+        MENUITEM "&Terminal\tCtrl+Shift+T",      ID_VIEW_TOGGLE_TERMINAL
     END
     POPUP "&Help"
     BEGIN
