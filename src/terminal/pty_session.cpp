@@ -1,27 +1,28 @@
 // pty_session.cpp — реализация ConPTY (Windows 10 1809+).
 #include "pty_session.h"
 
+#include <cstdlib>
 #include <thread>
 #include <vector>
 
 namespace Giga::Terminal {
 
-namespace {
-
-// Читает из pipe псевдоконсоли (UTF-16LE) и передаёт в колбэк UTF-8.
-// Обрабатывает суррогатные пары и неполный хвостовой кодюинт.
-void ReadLoop(HANDLE hRead, PtySession* self)
+DWORD WINAPI PtySession::ReaderThread(void* param)
 {
+    auto* self = static_cast<PtySession*>(param);
+
     std::vector<char> buf(8192);
     std::string pending; // непреобразованные байты UTF-16LE (0..3)
 
     while (self->running_.load()) {
         DWORD read = 0;
-        if (!::ReadFile(hRead, buf.data(), static_cast<DWORD>(buf.size()), &read, nullptr) || read == 0) {
+        if (!::ReadFile(self->hOutR_, buf.data(), static_cast<DWORD>(buf.size()), &read, nullptr) || read == 0) {
             break;
         }
         pending.append(buf.data(), read);
 
+        // Конвертируем UTF-16LE (поток псевдоконсоли) в UTF-8,
+        // обрабатывая суррогатные пары и неполный хвостовой кодюинт.
         std::vector<wchar_t> units;
         units.reserve(read / 2 + 1);
         std::size_t i = 0;
@@ -64,9 +65,8 @@ void ReadLoop(HANDLE hRead, PtySession* self)
             self->onOutput_(utf8.data(), utf8.size());
         }
     }
+    return 0;
 }
-
-} // namespace
 
 PtySession::~PtySession()
 {
@@ -81,8 +81,8 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
 
     HANDLE inR = nullptr, inW = nullptr;
     HANDLE outR = nullptr, outW = nullptr;
-    if (!::CreatePipe(&inR, &inW, nullptr, 0, TRUE)) return false;
-    if (!::CreatePipe(&outR, &outW, nullptr, 0, TRUE)) {
+    if (!::CreatePipe(&inR, &inW, nullptr, 0)) return false;
+    if (!::CreatePipe(&outR, &outW, nullptr, 0)) {
         ::CloseHandle(inR);
         ::CloseHandle(inW);
         return false;
@@ -92,7 +92,7 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     ::CloseHandle(outW);
 
     COORD size{120, 30};
-    if (!::CreatePseudoConsole(size, inW, outR, INVALID_HANDLE_VALUE, &pc_)) {
+    if (!::CreatePseudoConsole(size, inW, outR, 0, &pc_)) {
         ::CloseHandle(inW);
         ::CloseHandle(outR);
         return false;
@@ -104,17 +104,37 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     // При EXTENDED_STARTUPINFO_PRESENT cb — размер STARTUPINFOEX.
     si.StartupInfo.cb = sizeof(si);
 
-    LPPROC_THREAD_ATTRIBUTE_LIST attrList = nullptr;
-    if (!::InitializeProcThreadAttributeList(nullptr, 1, 0, &attrList)) {
+    // Двухступенчатое создание списка атрибутов (сначала размер, потом буфер).
+    SIZE_T attrSize = 0;
+    if (!::InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize)) {
         ::ClosePseudoConsole(pc_);
         pc_ = nullptr;
         hInW_ = nullptr;
         hOutR_ = nullptr;
         return false;
     }
+    LPPROC_THREAD_ATTRIBUTE_LIST attrList = static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(
+        std::malloc(attrSize));
+    if (attrList == nullptr) {
+        ::ClosePseudoConsole(pc_);
+        pc_ = nullptr;
+        hInW_ = nullptr;
+        hOutR_ = nullptr;
+        return false;
+    }
+    if (!::InitializeProcThreadAttributeList(attrList, 1, 0, &attrSize)) {
+        std::free(attrList);
+        ::ClosePseudoConsole(pc_);
+        pc_ = nullptr;
+        hInW_ = nullptr;
+        hOutR_ = nullptr;
+        return false;
+    }
+
     if (!::UpdateProcThreadAttribute(attrList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
-                                    pc_, sizeof(HCON), nullptr, nullptr)) {
+                                    pc_, sizeof(HPCON), nullptr, nullptr)) {
         ::DeleteProcThreadAttributeList(attrList);
+        std::free(attrList);
         ::ClosePseudoConsole(pc_);
         pc_ = nullptr;
         hInW_ = nullptr;
@@ -134,6 +154,7 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
         cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi);
 
     ::DeleteProcThreadAttributeList(attrList);
+    std::free(attrList);
 
     if (!ok) {
         ::ClosePseudoConsole(pc_);
@@ -192,13 +213,6 @@ void PtySession::Stop()
     }
     hInW_ = nullptr;
     hOutR_ = nullptr;
-}
-
-DWORD WINAPI PtySession::ReaderThread(void* param)
-{
-    auto* self = static_cast<PtySession*>(param);
-    ReadLoop(self->hOutR_, self);
-    return 0;
 }
 
 } // namespace Giga::Terminal
