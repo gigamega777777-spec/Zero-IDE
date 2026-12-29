@@ -125,7 +125,7 @@ void FileExplorer::CreateImageList()
     }
 
     // Подвязываем список к дереву (TVSIL_STATE для иконок состояний).
-    ::SendMessageW(tree_, TVM_SETIMAGELIST, reinterpret_cast<WPARAM>(TVSIL_NORMAL),
+    ::SendMessageW(tree_, TVM_SETIMAGELIST, static_cast<WPARAM>(TVSIL_NORMAL),
                    reinterpret_cast<LPARAM>(imageList_));
 }
 

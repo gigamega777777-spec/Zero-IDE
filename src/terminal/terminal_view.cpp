@@ -197,6 +197,7 @@ void TerminalView::ResizeTerminal()
     if (edit_ == nullptr) return;
     RECT ec = {};
     ::GetClientRect(edit_, &ec);
+    if (ec.right <= 0 || ec.bottom <= 0) return; // контрол ещё не размещён (0×0)
     HFONT f = reinterpret_cast<HFONT>(::SendMessageW(edit_, WM_GETFONT, 0, 0));
     HDC dc = ::GetDC(edit_);
     if (dc != nullptr) {
