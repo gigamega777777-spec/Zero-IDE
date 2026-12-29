@@ -1,6 +1,8 @@
 // pty_session.cpp — реализация ConPTY (Windows 10 1809+).
 #include "pty_session.h"
 
+#include <conpty.h>
+
 #include <thread>
 #include <vector>
 
@@ -8,17 +10,60 @@ namespace Giga::Terminal {
 
 namespace {
 
-// Читаем из pipe до закрытия/ошибки.
+// Читает из pipe псевдоконсоли (UTF-16LE) и передаёт в колбэк UTF-8.
+// Обрабатывает суррогатные пары и неполный хвостовой кодюинт.
 void ReadLoop(HANDLE hRead, PtySession* self)
 {
     std::vector<char> buf(8192);
-    while (self->running_) {
+    std::string pending; // непреобразованные байты UTF-16LE (0..3)
+
+    while (self->running_.load()) {
         DWORD read = 0;
         if (!::ReadFile(hRead, buf.data(), static_cast<DWORD>(buf.size()), &read, nullptr) || read == 0) {
             break;
         }
+        pending.append(buf.data(), read);
+
+        std::vector<wchar_t> units;
+        units.reserve(read / 2 + 1);
+        std::size_t i = 0;
+        while (i + 1 < pending.size()) {
+            wchar_t wc = static_cast<wchar_t>(
+                static_cast<unsigned short>(static_cast<unsigned char>(pending[i])) |
+                (static_cast<wchar_t>(static_cast<unsigned short>(static_cast<unsigned char>(pending[i + 1]))) << 8));
+            i += 2;
+
+            if (wc >= 0xD800 && wc <= 0xDBFF) {
+                if (i + 1 < pending.size()) {
+                    wchar_t lo = static_cast<wchar_t>(
+                        static_cast<unsigned short>(static_cast<unsigned char>(pending[i])) |
+                        (static_cast<wchar_t>(static_cast<unsigned short>(static_cast<unsigned char>(pending[i + 1]))) << 8));
+                    i += 2;
+                    if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                        wc = static_cast<wchar_t>(0x10000 + ((wc - 0xD800) << 10) + (lo - 0xDC00));
+                    } else {
+                        units.push_back(wc);
+                        units.push_back(lo);
+                        continue;
+                    }
+                } else {
+                    // High surrogate в конце потока — ждём продолжение.
+                    i -= 2;
+                    break;
+                }
+            }
+            units.push_back(wc);
+        }
+        pending.erase(0, i);
+        if (units.empty()) continue;
+
+        std::string utf8(units.size() * 4 + 4, '\0');
+        const int need = ::WideCharToMultiByte(CP_UTF8, 0, units.data(), static_cast<int>(units.size()),
+                                              utf8.data(), static_cast<int>(utf8.size()), nullptr, nullptr);
+        if (need <= 0) continue;
+        utf8.resize(static_cast<std::size_t>(need));
         if (self->onOutput_) {
-            self->onOutput_(buf.data(), read);
+            self->onOutput_(utf8.data(), utf8.size());
         }
     }
 }
@@ -36,16 +81,15 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     Stop();
     onOutput_ = std::move(onOutput);
 
-    // Два канала: stdin (пишем во входной) и stdout (читаем из выходного).
     HANDLE inR = nullptr, inW = nullptr;
     HANDLE outR = nullptr, outW = nullptr;
     if (!::CreatePipe(&inR, &inW, nullptr, 0, TRUE)) return false;
     if (!::CreatePipe(&outR, &outW, nullptr, 0, TRUE)) {
-        ::CloseHandle(inR); ::CloseHandle(inW);
+        ::CloseHandle(inR);
+        ::CloseHandle(inW);
         return false;
     }
-    // Наследуемые концы: дочерний процесс получает их через псевдоконсоль.
-    // Закрываем в родителе неиспользуемые концы.
+    // Неиспользуемые концы закрываем в родителе.
     ::CloseHandle(inR);
     ::CloseHandle(outW);
 
@@ -59,13 +103,15 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     hOutR_ = outR;
 
     STARTUPINFOEXW si = {};
+    // При EXTENDED_STARTUPINFO_PRESENT cb — размер STARTUPINFOEX.
     si.StartupInfo.cb = sizeof(si);
+
     LPPROC_THREAD_ATTRIBUTE_LIST attrList = nullptr;
     if (!::InitializeProcThreadAttributeList(nullptr, 1, 0, &attrList)) {
         ::ClosePseudoConsole(pc_);
         pc_ = nullptr;
-        ::CloseHandle(hInW_); hInW_ = nullptr;
-        ::CloseHandle(hOutR_); hOutR_ = nullptr;
+        hInW_ = nullptr;
+        hOutR_ = nullptr;
         return false;
     }
     if (!::UpdateProcThreadAttribute(attrList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
@@ -73,8 +119,8 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
         ::DeleteProcThreadAttributeList(attrList);
         ::ClosePseudoConsole(pc_);
         pc_ = nullptr;
-        ::CloseHandle(hInW_); hInW_ = nullptr;
-        ::CloseHandle(hOutR_); hOutR_ = nullptr;
+        hInW_ = nullptr;
+        hOutR_ = nullptr;
         return false;
     }
     si.lpAttributeList = attrList;
@@ -84,7 +130,7 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     cmdBuf.push_back(L'\0');
 
     PROCESS_INFORMATION pi = {};
-    BOOL ok = ::CreateProcessW(
+    const BOOL ok = ::CreateProcessW(
         exe.c_str(), cmdBuf.data(), nullptr, nullptr, TRUE,
         EXTENDED_STARTUPINFO_PRESENT, nullptr,
         cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi);
@@ -94,22 +140,29 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     if (!ok) {
         ::ClosePseudoConsole(pc_);
         pc_ = nullptr;
-        ::CloseHandle(hInW_); hInW_ = nullptr;
-        ::CloseHandle(hOutR_); hOutR_ = nullptr;
+        hInW_ = nullptr;
+        hOutR_ = nullptr;
         return false;
     }
     proc_ = pi.hProcess;
 
-    running_ = true;
+    running_.store(true);
     reader_ = std::thread([this]() { ReaderThread(this); });
     return true;
 }
 
 void PtySession::Write(const std::string& data)
 {
-    if (hInW_ == nullptr) return;
+    if (hInW_ == nullptr || data.empty()) return;
+
+    // В псевдоконсоль ввод передаётся в UTF-16LE.
+    const int wlen = ::MultiByteToWideChar(CP_UTF8, 0, data.data(), static_cast<int>(data.size()), nullptr, 0);
+    if (wlen <= 0) return;
+    std::wstring wide(static_cast<std::size_t>(wlen), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, data.data(), static_cast<int>(data.size()), wide.data(), wlen);
+
     DWORD written = 0;
-    ::WriteFile(hInW_, data.data(), static_cast<DWORD>(data.size()), &written, nullptr);
+    ::WriteFile(hInW_, wide.data(), static_cast<DWORD>(wide.size() * sizeof(wchar_t)), &written, nullptr);
 }
 
 void PtySession::Resize(int cols, int rows)
@@ -120,20 +173,27 @@ void PtySession::Resize(int cols, int rows)
 
 void PtySession::Stop()
 {
-    running_ = false;
+    running_.store(false);
+
     if (proc_ != nullptr) {
         ::TerminateProcess(proc_, 0);
         ::CloseHandle(proc_);
         proc_ = nullptr;
     }
-    // Закрываем хэндлы, чтобы заблокированный ReadFile разблокировался.
-    if (hOutR_ != nullptr) { ::CloseHandle(hOutR_); hOutR_ = nullptr; }
-    if (hInW_ != nullptr) { ::CloseHandle(hInW_); hInW_ = nullptr; }
+
+    if (reader_.joinable()) {
+        // Снимаем блокировку с ReadFile, чтобы join не подвис на выходе.
+        ::CancelSynchronousIo(reader_.native_handle());
+        reader_.join();
+    }
+
     if (pc_ != nullptr) {
+        // Псевдоконсоль владеет pipe-концами: закрываем только её.
         ::ClosePseudoConsole(pc_);
         pc_ = nullptr;
     }
-    if (reader_.joinable()) reader_.join();
+    hInW_ = nullptr;
+    hOutR_ = nullptr;
 }
 
 DWORD WINAPI PtySession::ReaderThread(void* param)

@@ -29,7 +29,7 @@ private:
 
     void Init();
     void PopulateChildren(HTREEITEM parentItem, const std::filesystem::path& dir);
-    void OnNotify(NMHDR* nm);
+    bool HandleDoubleClick(NMHDR* nm);
     void OpenItem(HTREEITEM item);
 
     HWND parent_ = nullptr;

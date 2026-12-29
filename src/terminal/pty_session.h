@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -26,11 +27,12 @@ public:
     // Запускает shell. exe/cmdLine — команда; cwd — рабочая папка.
     bool Start(const std::wstring& exe, const std::wstring& cmdLine,
               const std::wstring& cwd, OutputHandler onOutput);
+    // data — UTF-8; внутри конвертируется в UTF-16LE для псевдоконсоли.
     void Write(const std::string& data); // байты во ввод дочернего процесса
     void Resize(int cols, int rows);
     void Stop();
 
-    bool IsRunning() const noexcept { return running_; }
+    bool IsRunning() const noexcept { return running_.load(); }
 
 private:
     static DWORD WINAPI ReaderThread(void* param);
@@ -41,8 +43,7 @@ private:
     HANDLE proc_ = nullptr;
     std::thread reader_;
     OutputHandler onOutput_;
-    bool running_ = false;
-    std::wstring cwd_;
+    std::atomic<bool> running_{false};
 };
 
 } // namespace Giga::Terminal

@@ -41,6 +41,10 @@ TerminalView::TerminalView(HWND parent, HINSTANCE inst)
 
 TerminalView::~TerminalView()
 {
+    // Сначала останавливаем сессию и поток чтения: иначе reader может
+    // обращаться к pending_/mu_ после их уничтожения (порядок членов).
+    pty_.Stop();
+
     if (edit_ != nullptr) {
         ::DestroyWindow(edit_);
         edit_ = nullptr;
@@ -98,13 +102,21 @@ void TerminalView::DrainOutput()
         std::lock_guard<std::mutex> lock(mu_);
         chunk.swap(pending_);
     }
-    if (chunk.empty()) return;
-    // Дописываем в конец EDIT.
+    if (chunk.empty() || edit_ == nullptr) return;
+
+    // EDIT — Unicode-контроль, поэтому UTF-8 конвертируем в UTF-16.
+    const int wlen = ::MultiByteToWideChar(CP_UTF8, 0, chunk.data(),
+                                          static_cast<int>(chunk.size()), nullptr, 0);
+    if (wlen <= 0) return;
+    std::wstring wide(static_cast<std::size_t>(wlen), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, chunk.data(), static_cast<int>(chunk.size()),
+                          wide.data(), wlen);
+
+    // Дописываем в конец EDIT и прокручиваем к новому каретке.
     LRESULT len = ::SendMessageW(edit_, WM_GETTEXTLENGTH, 0, 0);
     ::SendMessageW(edit_, EM_SETSEL, len, len);
-    ::SendMessageW(edit_, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(chunk.c_str()));
-    // Автопрокрутка вниз.
-    ::SendMessageW(edit_, EM_LINESCROLL, 0, 100000);
+    ::SendMessageW(edit_, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(wide.c_str()));
+    ::SendMessageW(edit_, EM_SCROLLCARET, 0, 0);
 }
 
 LRESULT CALLBACK TerminalView::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
@@ -128,24 +140,31 @@ LRESULT CALLBACK TerminalView::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
         return 0;
     }
     // Перенаправляем ввод в псевдоконсоль.
-    if (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
-        if (msg == WM_CHAR) {
-            std::string s = EncodeChar(wParam);
-            if (!s.empty()) pty_.Write(s);
-        } else {
-            switch (wParam) {
-            case VK_RETURN: pty_.Write("\r"); break;
-            case VK_BACK:   pty_.Write("\b"); break;
-            case VK_TAB:    pty_.Write("\t"); break;
-            case VK_ESCAPE: pty_.Write("\x1b"); break;
-            case VK_LEFT:   pty_.Write("\x1b[D"); break;
-            case VK_RIGHT:  pty_.Write("\x1b[C"); break;
-            case VK_UP:     pty_.Write("\x1b[A"); break;
-            case VK_DOWN:   pty_.Write("\x1b[B"); break;
-            default: break; // прочие клавиши не форвардим (MVP)
-            }
+    // Клавиши, не генерирующие WM_CHAR (стрелки, Home/End, PgUp/PgDn,
+    // Insert/Delete, Esc), обрабатываем здесь. Enter/Backspace/Tab/буквы
+    // (включая Ctrl+букву, например Ctrl+C) приходят как WM_CHAR — они
+    // форвардятся ниже, чтобы не отправлять управляющие символы дважды.
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+        switch (wParam) {
+        case VK_LEFT:   pty_.Write("\x1b[D"); break;
+        case VK_RIGHT:  pty_.Write("\x1b[C"); break;
+        case VK_UP:     pty_.Write("\x1b[A"); break;
+        case VK_DOWN:   pty_.Write("\x1b[B"); break;
+        case VK_HOME:   pty_.Write("\x1b[H"); break;
+        case VK_END:    pty_.Write("\x1b[F"); break;
+        case VK_PRIOR:  pty_.Write("\x1b[5~"); break;
+        case VK_NEXT:   pty_.Write("\x1b[6~"); break;
+        case VK_INSERT: pty_.Write("\x1b[2~"); break;
+        case VK_DELETE: pty_.Write("\x1b[3~"); break;
+        case VK_ESCAPE: pty_.Write("\x1b"); break;
+        default: break;
         }
-        return 0; // не отдаём EDIT
+        return 0;
+    }
+    if (msg == WM_CHAR) {
+        std::string s = EncodeChar(wParam);
+        if (!s.empty()) pty_.Write(s);
+        return 0;
     }
     if (msg == WM_SIZE) {
         ::MoveWindow(hwnd, 0, 0, LOWORD(lParam), HIWORD(lParam), TRUE);

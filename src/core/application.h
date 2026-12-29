@@ -13,6 +13,8 @@
 namespace Giga::Project { class FileExplorer; }
 namespace Giga::Terminal { class TerminalView; }
 
+namespace Giga {
+
 // Регистрация оконных классов Scintilla (включает класс "Scintilla").
 // Предоставляется библиотекой scintilla (win32/ScintillaWin.cxx).
 // Функция имеет C linkage (extern "C" в Scintilla.h).

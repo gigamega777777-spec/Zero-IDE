@@ -35,6 +35,12 @@ Application::Application(HINSTANCE instance, int cmdShow)
 
 Application::~Application()
 {
+    // Сначала уничтожаем дочерние панели (их HWND — дети главного окна),
+    // затем само главное окно, чтобы не разрушать один HWND дважды.
+    explorer_.reset();
+    terminal_.reset();
+    editor_.reset();
+
     if (mainWnd_ != nullptr) {
         ::DestroyWindow(mainWnd_);
         mainWnd_ = nullptr;
@@ -263,10 +269,10 @@ void Application::OnCommand(WORD commandId)
         }
         break;
     case ID_VIEW_TOGGLE_EXPLORER:
-        app->ToggleExplorer();
+        ToggleExplorer();
         break;
     case ID_VIEW_TOGGLE_TERMINAL:
-        app->ToggleTerminal();
+        ToggleTerminal();
         break;
     case ID_HELP_ABOUT:
         ::MessageBoxW(mainWnd_,
@@ -487,14 +493,24 @@ void Application::Layout()
 void Application::ToggleExplorer()
 {
     explorerVisible_ = !explorerVisible_;
-    if (explorer_) explorer_->SetVisible(explorerVisible_);
+    if (explorer_) {
+        explorer_->SetVisible(explorerVisible_);
+        if (explorerVisible_ && explorer_->Handle() != nullptr) {
+            ::SetFocus(explorer_->Handle());
+        }
+    }
     Layout();
 }
 
 void Application::ToggleTerminal()
 {
     terminalVisible_ = !terminalVisible_;
-    if (terminal_) terminal_->SetVisible(terminalVisible_);
+    if (terminal_) {
+        terminal_->SetVisible(terminalVisible_);
+        if (terminalVisible_ && terminal_->Handle() != nullptr) {
+            ::SetFocus(terminal_->Handle());
+        }
+    }
     Layout();
 }
 

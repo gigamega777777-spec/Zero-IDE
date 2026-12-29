@@ -113,8 +113,8 @@ LRESULT CALLBACK FileExplorer::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
     switch (msg) {
     case WM_NOTIFY: {
         auto* nm = reinterpret_cast<NMHDR*>(lParam);
-        OnNotify(nm);
-        return TRUE;
+        if (HandleDoubleClick(nm)) return TRUE;
+        break;
     }
     case WM_SIZE:
         ::MoveWindow(hwnd, 0, 0, LOWORD(lParam), HIWORD(lParam), TRUE);
@@ -125,12 +125,18 @@ LRESULT CALLBACK FileExplorer::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
     return ::DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-void FileExplorer::OnNotify(NMHDR* nm)
+bool FileExplorer::HandleDoubleClick(NMHDR* nm)
 {
-    if (nm->code == NM_DBLCLK) {
-        auto* nd = reinterpret_cast<NMITEMACTIVATE*>(nm);
-        OpenItem(nd->itemNew);
+    if (nm->code != NM_DBLCLK) return false;
+    auto* nd = reinterpret_cast<NMITEMACTIVATE*>(nm);
+    const int idx = ItemData(tree_, nd->itemNew);
+    if (idx < 0 || idx >= static_cast<int>(items_.size())) return false;
+    std::error_code ec;
+    if (std::filesystem::is_directory(items_[idx], ec)) {
+        return false; // папку раскрывает/сворачивает само дерево
     }
+    OpenItem(nd->itemNew);
+    return true;
 }
 
 void FileExplorer::PopulateChildren(HTREEITEM parentItem, const std::filesystem::path& dir)
