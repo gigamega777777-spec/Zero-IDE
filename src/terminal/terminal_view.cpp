@@ -61,14 +61,14 @@ bool TerminalView::Start()
 
     edit_ = ::CreateWindowExW(
         0, L"EDIT", L"",
-        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | WS_TABSTOP,
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | WS_CLIPSIBLINGS | ES_MULTILINE | ES_AUTOVSCROLL | WS_TABSTOP,
         0, 0, 0, 0,
         parent_, nullptr, inst_, this);
     if (edit_ == nullptr) return false;
 
     font_ = ::CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                          DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                         CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
+                         CLEARTYPE_QUALITY, FIXED_PITCH, L"JetBrains Mono");
     if (font_ != nullptr) {
         ::SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
     }
@@ -81,6 +81,9 @@ bool TerminalView::Start()
     bool ok = pty_.Start(exe, cmdLine, L"", [this](const char* data, std::size_t size) {
         AppendOutput(data, size);
     });
+    if (ok && edit_ != nullptr) {
+        ResizeTerminal();
+    }
     return ok;
 }
 

@@ -1,4 +1,4 @@
-// main.cpp — точка входа WinMain для Giga IDE (Windows)
+// main.cpp — точка входа WinMain для Zero IDE (Windows)
 
 #include <windows.h>
 
@@ -16,7 +16,7 @@ int WINAPI wWinMain(HINSTANCE hInstance,
 
     if (!app.Initialize()) {
         ::MessageBoxW(nullptr,
-                      L"Не удалось инициализировать Giga IDE.",
+                      L"Не удалось инициализировать Zero IDE.",
                       L"Ошибка запуска",
                       MB_OK | MB_ICONERROR);
         return 1;

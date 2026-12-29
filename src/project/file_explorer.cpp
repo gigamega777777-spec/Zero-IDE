@@ -47,6 +47,10 @@ FileExplorer::FileExplorer(HWND parent, HINSTANCE inst, OpenFileFn onOpen)
 
 FileExplorer::~FileExplorer()
 {
+    if (imageList_ != nullptr) {
+        ::ImageList_Destroy(imageList_);
+        imageList_ = nullptr;
+    }
     if (tree_ != nullptr) {
         ::DestroyWindow(tree_);
         tree_ = nullptr;
@@ -67,7 +71,7 @@ bool FileExplorer::SetRoot(const std::filesystem::path& root)
     expanded_.push_back(false);
     HTREEITEM rootItem = InsertItem(tree_, TVI_ROOT,
         root_.filename().empty() ? root_.wstring() : root_.filename().wstring(),
-        kRootIndex, -1);
+        kRootIndex, folderImage_);
     if (rootItem == nullptr) return false;
     PopulateChildren(rootItem, root_);
     TreeView_Expand(tree_, rootItem, TVE_EXPAND);
@@ -83,7 +87,7 @@ void FileExplorer::Init()
 
     tree_ = ::CreateWindowExW(
         0, L"SysTreeView32", L"",
-        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL |
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | WS_CLIPSIBLINGS |
             TVS_HASBUTTONS | TVS_LINESATROOT | TVS_SHOWSELALWAYS | TVS_TRACKSELECT,
         0, 0, 0, 0,
         parent_, nullptr, inst_, nullptr);
@@ -92,6 +96,37 @@ void FileExplorer::Init()
     ::SetWindowSubclass(tree_, &FileExplorer::SubclassProc, 1, 0);
     ::SendMessageW(tree_, WM_SETFONT, reinterpret_cast<WPARAM>(::GetStockObject(DEFAULT_GUI_FONT)), 0);
     ::SendMessageW(tree_, TVM_SETEXTENDEDSTYLE, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
+
+    CreateImageList();
+}
+
+void FileExplorer::CreateImageList()
+{
+    if (tree_ == nullptr) return;
+
+    // Создаём список изображений 16x16 с поддержкой альфа-канала.
+    imageList_ = ::ImageList_Create(16, 16, ILC_COLOR32 | ILC_MASK, 2, 2);
+    if (imageList_ == nullptr) return;
+
+    // Иконка папки.
+    SHFILEINFOW sfi = {};
+    if (::SHGetFileInfoW(L"C:\\", FILE_ATTRIBUTE_DIRECTORY, &sfi, sizeof(sfi),
+                         SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES)) {
+        folderImage_ = ::ImageList_AddIcon(imageList_, sfi.hIcon);
+        ::DestroyIcon(sfi.hIcon);
+    }
+
+    // Иконка файла.
+    sfi = {};
+    if (::SHGetFileInfoW(L"C:\\example.txt", FILE_ATTRIBUTE_NORMAL, &sfi, sizeof(sfi),
+                         SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES)) {
+        fileImage_ = ::ImageList_AddIcon(imageList_, sfi.hIcon);
+        ::DestroyIcon(sfi.hIcon);
+    }
+
+    // Подвязываем список к дереву (TVSIL_STATE для иконок состояний).
+    ::SendMessageW(tree_, TVM_SETIMAGELIST, reinterpret_cast<WPARAM>(TVSIL_NORMAL),
+                   reinterpret_cast<LPARAM>(imageList_));
 }
 
 LRESULT CALLBACK FileExplorer::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
@@ -175,7 +210,8 @@ void FileExplorer::PopulateChildren(HTREEITEM parentItem, const std::filesystem:
         items_.push_back(e.path());
         expanded_.push_back(false);
 
-        HTREEITEM it = InsertItem(tree_, parentItem, e.path().filename().wstring(), idx, -1);
+        HTREEITEM it = InsertItem(tree_, parentItem, e.path().filename().wstring(), idx,
+                                  isDir ? folderImage_ : fileImage_);
         if (it == nullptr) {
             items_.pop_back();
             expanded_.pop_back();

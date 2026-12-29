@@ -100,6 +100,12 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     hInW_ = inW;
     hOutR_ = outR;
 
+    // Дочерний процесс не должен наследовать хендлы pipe — они нужны
+    // только родителю для связи с псевдоконсолью. Иначе ReadFile может
+    // не получить EOF и вывод не доходит до родителя.
+    ::SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0);
+    ::SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
+
     STARTUPINFOEXW si = {};
     // При EXTENDED_STARTUPINFO_PRESENT cb — размер STARTUPINFOEX.
     si.StartupInfo.cb = sizeof(si);

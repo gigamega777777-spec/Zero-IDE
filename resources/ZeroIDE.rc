@@ -1,4 +1,4 @@
-// GigaIDE.rc — ресурсы Windows (меню, акселераторы)
+// ZeroIDE.rc — ресурсы Windows (меню, акселераторы)
 
 #include <windows.h>
 #include "resource.h"

@@ -3,6 +3,7 @@
 
 #include <windows.h>
 #include <commctrl.h>
+#include <shlobj.h>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -28,6 +29,7 @@ private:
     LRESULT HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     void Init();
+    void CreateImageList();
     void PopulateChildren(HTREEITEM parentItem, const std::filesystem::path& dir);
     bool HandleDoubleClick(NMHDR* nm);
     void OpenItem(HTREEITEM item);
@@ -35,6 +37,7 @@ private:
     HWND parent_ = nullptr;
     HINSTANCE inst_ = nullptr;
     HWND tree_ = nullptr;
+    HIMAGELIST imageList_ = nullptr;
     OpenFileFn onOpen_;
     std::filesystem::path root_;
     bool visible_ = false;
@@ -43,6 +46,9 @@ private:
     std::vector<std::filesystem::path> items_;
     // Флаги «уже раскрыт/заполнен» по индексу.
     std::vector<bool> expanded_;
+
+    int folderImage_ = 0;
+    int fileImage_ = 1;
 };
 
 } // namespace Giga::Project

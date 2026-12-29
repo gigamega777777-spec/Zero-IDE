@@ -1,4 +1,4 @@
-// resource.h — идентификаторы ресурсов Giga IDE
+// resource.h — идентификаторы ресурсов Zero IDE
 
 #pragma once
 

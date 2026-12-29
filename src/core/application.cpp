@@ -20,7 +20,7 @@ namespace Giga {
 
 namespace {
 
-const wchar_t kMainWindowClass[] = L"GigaIDE.MainWindow";
+const wchar_t kMainWindowClass[] = L"ZeroIDE.MainWindow";
 
 // Идентификатор пользовательских данных окна, в котором храним указатель на Application.
 constexpr intptr_t kGwlpUserDataApp = 0;
@@ -138,7 +138,7 @@ bool Application::CreateMainWindow()
 
     mainWnd_ = ::CreateWindowW(
         kMainWindowClass,
-        L"Giga IDE",
+        L"Zero IDE",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT,
         1200, 800,
@@ -276,7 +276,7 @@ void Application::OnCommand(WORD commandId)
         break;
     case ID_HELP_ABOUT:
         ::MessageBoxW(mainWnd_,
-                      L"Giga IDE — минималистичная среда разработчика.\n"
+                      L"Zero IDE — минималистичная среда разработчика.\n"
                       L"Стек: C++17, Win32 API, Scintilla + Lexilla.",
                       L"О программе",
                       MB_OK | MB_ICONINFORMATION);
@@ -411,7 +411,7 @@ void Application::UpdateTitle()
         fileName += L"*";
     }
 
-    ::StringCchPrintfW(title, 256, L"%s — Giga IDE", fileName.c_str());
+    ::StringCchPrintfW(title, 256, L"%s — Zero IDE", fileName.c_str());
     ::SetWindowTextW(mainWnd_, title);
 }
 
@@ -488,6 +488,12 @@ void Application::Layout()
         ::MoveWindow(statusBar_, 0, contentH, clientW, statusH, TRUE);
         ::SendMessageW(statusBar_, WM_SIZE, 0, 0);
     }
+
+    // Принудительная перерисовка клиентской области, чтобы при
+    // показе/скрытии панелей не оставалось визуальных артефактов
+    // (дублирование редактора).
+    ::InvalidateRect(mainWnd_, nullptr, FALSE);
+    ::UpdateWindow(mainWnd_);
 }
 
 void Application::ToggleExplorer()

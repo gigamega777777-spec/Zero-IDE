@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(GigaIDE LANGUAGES CXX C)
+project(ZeroIDE LANGUAGES CXX C)
 
 # ---------------------------------------------------------------------------
 # Глобальные настройки компилятора
@@ -132,9 +132,9 @@ if(MSVC)
 endif()
 
 # ---------------------------------------------------------------------------
-# Основной исполняемый файл Giga IDE
+# Основной исполняемый файл Zero IDE
 # ---------------------------------------------------------------------------
-add_executable(GigaIDE
+add_executable(ZeroIDE
     src/main.cpp
     src/core/application.cpp
     src/editor/editor_view.cpp
@@ -142,15 +142,15 @@ add_executable(GigaIDE
     src/project/file_explorer.cpp
     src/terminal/pty_session.cpp
     src/terminal/terminal_view.cpp
-    resources/GigaIDE.rc
+    resources/ZeroIDE.rc
 )
 
-target_include_directories(GigaIDE PRIVATE
+target_include_directories(ZeroIDE PRIVATE
     src
     resources
 )
 
-target_link_libraries(GigaIDE PRIVATE
+target_link_libraries(ZeroIDE PRIVATE
     scintilla
     lexilla
     user32.lib
@@ -165,7 +165,7 @@ target_link_libraries(GigaIDE PRIVATE
 )
 
 if(MSVC)
-    target_compile_definitions(GigaIDE PRIVATE
+    target_compile_definitions(ZeroIDE PRIVATE
         UNICODE
         _UNICODE
         WINVER=0x0A00          # Windows 10
@@ -173,7 +173,7 @@ if(MSVC)
         _WIN32_WINNT_WIN10=0x0A00
         NOMINMAX               # не переопределять min/max из Windows.h
     )
-    target_compile_options(GigaIDE PRIVATE /permissive- /utf-8)
+    target_compile_options(ZeroIDE PRIVATE /permissive- /utf-8)
 endif()
 
 # ---------------------------------------------------------------------------

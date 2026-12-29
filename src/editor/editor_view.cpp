@@ -53,7 +53,7 @@ EditorView::EditorView(HWND parent, HINSTANCE instance, int controlId)
     scintilla_ = ::CreateWindowW(
         L"Scintilla",                // зарегистрированный класс Scintilla
         L"",                         // текст окна (не используется)
-        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL |
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | WS_CLIPSIBLINGS |
             ES_MULTILINE | WS_TABSTOP,
         0, 0, 0, 0,                  // размер задаётся родителем при WM_SIZE
         parent,
@@ -100,8 +100,8 @@ void EditorView::Configure()
     // Автозавершение скобок и кавычек не встроено в Scintilla по умолчанию;
     // будет реализовано на уровне Application (обработка WM_CHAR).
 
-    // Шрифт по умолчанию: Consolas 10.
-    SciSend(scintilla_, SCI_STYLESETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>(L"Consolas"));
+    // Шрифт по умолчанию: JetBrains Mono 10.
+    SciSend(scintilla_, SCI_STYLESETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>(L"JetBrains Mono"));
     SciSend(scintilla_, SCI_STYLESETSIZE, STYLE_DEFAULT, 10);
 
     // Цвета по умолчанию.
