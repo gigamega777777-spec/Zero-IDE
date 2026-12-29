@@ -5,6 +5,8 @@
 #include "core/log.h"
 #include "filesystem/file_io.h"
 
+using Giga::Diag::LogLine;
+
 #include <ILexer.h>
 #include <Lexilla.h>
 

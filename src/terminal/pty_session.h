@@ -42,6 +42,8 @@ private:
 
     HANDLE hInW_ = nullptr;    // запись в stdin дочернего процесса
     HANDLE hOutR_ = nullptr;   // чтение stdout дочернего процесса
+    HANDLE hInR_ = nullptr;    // чтение входа (псевдоконсоль)
+    HANDLE hOutW_ = nullptr;   // запись выхода (псевдоконсоль)
     HPCON pc_ = nullptr;
     HANDLE proc_ = nullptr;
     std::thread reader_;

@@ -39,9 +39,9 @@ inline void LogLine(const wchar_t* fmt, ...)
     ::GetLocalTime(&st);
 
     wchar_t line[1200] = {};
-    _vsnwprintf_s(line, sizeof(line) / sizeof(line[0]), _TRUNCATE,
-                  L"[%04u-%02u-%02d %02u:%02u:%02u] %s\r\n",
-                  st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, msg);
+    _snwprintf_s(line, sizeof(line) / sizeof(line[0]), _TRUNCATE,
+                 L"[%04u-%02u-%02d %02u:%02u:%02u] %s\r\n",
+                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, msg);
 
     const int len = static_cast<int>(wcslen(line));
     int utf8Len = 0;

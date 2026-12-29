@@ -32,7 +32,8 @@ HTREEITEM InsertItem(HWND tree, HTREEITEM parent, const std::wstring& text, int 
     tvi.iImage = image;
     tvi.lParam = static_cast<LPARAM>(lParam);
     return reinterpret_cast<HTREEITEM>(
-        ::SendMessageW(tree, TVM_INSERTITEM, reinterpret_cast<WPARAM>(TVI_LAST), reinterpret_cast<LPARAM>(&tvi)));
+        ::SendMessageW(tree, TVM_INSERTITEM, reinterpret_cast<WPARAM>(parent),
+                       reinterpret_cast<LPARAM>(&tvi)));
 }
 
 } // namespace

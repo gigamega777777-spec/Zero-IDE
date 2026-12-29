@@ -3,6 +3,8 @@
 
 #include "core/log.h"
 
+using Giga::Diag::LogLine;
+
 #include <cstdlib>
 #include <thread>
 #include <vector>

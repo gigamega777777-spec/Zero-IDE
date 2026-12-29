@@ -3,6 +3,8 @@
 
 #include "core/log.h"
 
+using Giga::Diag::LogLine;
+
 #include <commctrl.h>
 
 #include <string>
@@ -193,7 +195,7 @@ LRESULT CALLBACK TerminalView::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
     if (msg == WM_SIZE) {
         // Размер контрола уже задан родителем (Layout/MoveWindow);
         // пересчитываем только размер псевдоконсоли.
-        self->ResizeTerminal();
+        ResizeTerminal();
         return 0;
     }
     if (msg == WM_NCDESTROY) {
