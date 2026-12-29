@@ -1,4 +1,4 @@
-# Инструкция по сборке Giga IDE (Windows)
+# Инструкция по сборке Zero IDE (Windows)
 
 ## 1. Предварительные требования
 
@@ -11,11 +11,11 @@
 
 ## 2. Получение исходников Scintilla и Lexilla
 
-Giga IDE не включает исходники Scintilla и Lexilla напрямую. Их нужно разместить в `third_party/`.
+Zero IDE не включает исходники Scintilla и Lexilla напрямую. Их нужно разместить в `third_party/`.
 
 ### Вариант A: Git submodules (рекомендуется)
 
-Из корня репозитория Giga IDE:
+Из корня репозитория Zero IDE:
 
 ```cmd
 git submodule add https://github.com/scintillaorg/scintilla.git third_party/scintilla
@@ -47,7 +47,7 @@ cmake -S . -B build -DGIGA_USE_FETCHCONTENT=ON
 ## 3. Настройка CMake
 
 ```cmd
-:: Из корня репозитория Giga IDE
+:: Из корня репозитория Zero IDE
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 ```
 
@@ -65,7 +65,7 @@ cmake --build build --config Release
 
 Готовый исполняемый файл:
 ```
-build\Release\GigaIDE.exe
+build\Release\ZeroIDE.exe
 ```
 
 Для отладочной сборки замените `Release` на `Debug`.
@@ -73,12 +73,12 @@ build\Release\GigaIDE.exe
 ## 5. Запуск
 
 ```cmd
-build\Release\GigaIDE.exe
+build\Release\ZeroIDE.exe
 ```
 
 ## 6. Проверка
 
-После запуска должно открыться пустое окно Giga IDE с меню (File, Edit, View, Help) и строкой состояния. Можно открыть файл через `File > Open` или `Ctrl+O`.
+После запуска должно открыться пустое окно Zero IDE с меню (File, Edit, View, Help) и строкой состояния. Можно открыть файл через `File > Open` или `Ctrl+O`.
 
 ## 7. Устранение проблем
 
@@ -100,7 +100,7 @@ Scintilla должна экспортировать функцию `InitializeSc
 
 ## 8. Размер и производительность (ориентиры)
 
-- Размер `GigaIDE.exe` (Release): < 5 МБ.
+- Размер `ZeroIDE.exe` (Release): < 5 МБ.
 - Холодный запуск: < 1 с.
 - Рабочий набор в простое: 30–50 МБ.
 

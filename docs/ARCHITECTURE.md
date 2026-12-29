@@ -1,4 +1,4 @@
-# Giga IDE — архитектура MVP
+# Zero IDE — архитектура MVP
 
 Статус: **черновик на утверждение**. После подтверждения architecture начинается поэтапная реализация.
 
@@ -54,7 +54,7 @@ WebView2 (Microsoft Edge WebView2) — системный компонент, п
 ## 4. Окончательная архитектура MVP
 
 ```
-GigaIDE (один процесс, один UI-поток)
+ZeroIDE (один процесс, один UI-поток)
 ├── core/            — Application, AppConfig, MessageLoop,主窗口 (Win32)
 ├── editor/          — ScintillaWrapper (на вкладку), LexerManager, BuferManager
 ├── filesystem/      — ProjectTree (ReadDirectoryChangesW + кэш дерева), FileIO

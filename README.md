@@ -1,4 +1,4 @@
-# Giga IDE
+# Zero IDE
 
 Минималистичная, высокопроизводительная среда разработки для компьютеров с ограниченными ресурсами.
 
@@ -18,7 +18,7 @@
 ## Структура репозитория
 
 ```
-GigaIDE/
+ZeroIDE/
 ├── CMakeLists.txt          # Конфигурация сборки
 ├── README.md               # Этот файл
 ├── docs/
@@ -40,7 +40,7 @@ GigaIDE/
 │       └── windows/
 │           └── win32_main.cpp  # Платформенно-зависимый код Windows
 ├── resources/
-│   ├── GigaIDE.rc          # Меню, акселераторы
+│   ├── ZeroIDE.rc          # Меню, акселераторы
 │   └── resource.h          # Идентификаторы ресурсов
 └── third_party/
     ├── scintilla/          # Исходники Scintilla (склонировать отдельно)
@@ -59,7 +59,7 @@ GigaIDE/
 ### Пошаговая сборка
 
 ```cmd
-:: 1. Клонируем Scintilla и Lexilla (из корня репозитория Giga IDE)
+:: 1. Клонируем Scintilla и Lexilla (из корня репозитория Zero IDE)
 git submodule add https://github.com/scintillaorg/scintilla.git third_party/scintilla
 git submodule add https://github.com/scintillaorg/lexilla.git third_party/lexilla
 :: или просто скопировать исходники в third_party/
@@ -71,7 +71,7 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 
 :: 4. Готовый исполняемый файл:
-build\Release\GigaIDE.exe
+build\Release\ZeroIDE.exe
 ```
 
 Также можно использовать Ninja:
@@ -117,6 +117,8 @@ cmake --build build
 - Автозакрытие скобок и кавычек (через Scintilla)
 - Настройка отступов (пробелы, 4 пробела)
 - Выбор подсветки по расширению файла
+- Терминал PowerShell (ConPTY) в отдельной панели
+- Файловый менеджер с иконками папок и файлов
 
 ## Известные ограничения
 
@@ -125,7 +127,8 @@ cmake --build build
 3. **Нет терминала, Preview, LSP, Git.** Ожидаются на этапах после MVP.
 4. **Scintilla и Lexilla нужно клонировать вручную** в `third_party/` или использовать `-DGIGA_USE_FETCHCONTENT=ON`.
 5. **WebView2 не используется на этапе MVP** — preview через внешний браузер запланировано позже.
+6. **Сборка и запуск проверен только на Windows + MSVC** (CI). В Linux-среде не собирается.
 
 ## Лицензия
 
-Часть кода Giga IDE — собственная разработка. Scintilla и Lexilla распространяются под своими собственными лицензиями (BSD-like).
+Часть кода Zero IDE — собственная разработка. Scintilla и Lexilla распространяются под своими собственными лицензиями (BSD-like).
