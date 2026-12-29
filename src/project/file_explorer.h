@@ -25,7 +25,7 @@ public:
 private:
     static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                         DWORD_PTR uIdSubclass, DWORD_PTR dwRefData);
-    static LRESULT HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    LRESULT HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     void Init();
     void PopulateChildren(HTREEITEM parentItem, const std::filesystem::path& dir);

@@ -1,8 +1,6 @@
 // pty_session.cpp — реализация ConPTY (Windows 10 1809+).
 #include "pty_session.h"
 
-#include <conpty.h>
-
 #include <thread>
 #include <vector>
 

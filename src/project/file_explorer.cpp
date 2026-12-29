@@ -18,7 +18,7 @@ int ItemData(HWND tree, HTREEITEM item)
     TVITEMW tvi = {};
     tvi.mask = TVIF_PARAM;
     tvi.hItem = item;
-    if (!::TreeView_GetItem(tree, &tvi)) return -1;
+    if (!TreeView_GetItem(tree, &tvi)) return -1;
     return static_cast<int>(tvi.lParam);
 }
 
@@ -61,7 +61,7 @@ bool FileExplorer::SetRoot(const std::filesystem::path& root)
     root_ = std::filesystem::absolute(root_, ec);
     items_.clear();
     expanded_.clear();
-    ::TreeView_DeleteAllItems(tree_);
+    TreeView_DeleteAllItems(tree_);
 
     items_.push_back(root_);
     expanded_.push_back(false);
@@ -70,7 +70,7 @@ bool FileExplorer::SetRoot(const std::filesystem::path& root)
         kRootIndex, -1);
     if (rootItem == nullptr) return false;
     PopulateChildren(rootItem, root_);
-    ::TreeView_Expand(tree_, rootItem, TVE_EXPAND);
+    TreeView_Expand(tree_, rootItem, TVE_EXPAND);
     return true;
 }
 
@@ -78,7 +78,7 @@ void FileExplorer::Init()
 {
     INITCOMMONCONTROLSEX icc = {};
     icc.dwSize = sizeof(icc);
-    icc.dwICC = ICC_TREELVIEW_CLASSES;
+    icc.dwICC = ICC_TREEVIEW_CLASSES;
     ::InitCommonControlsEx(&icc);
 
     tree_ = ::CreateWindowExW(
@@ -128,14 +128,26 @@ LRESULT CALLBACK FileExplorer::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
 bool FileExplorer::HandleDoubleClick(NMHDR* nm)
 {
     if (nm->code != NM_DBLCLK) return false;
-    auto* nd = reinterpret_cast<NMITEMACTIVATE*>(nm);
-    const int idx = ItemData(tree_, nd->itemNew);
+
+    // Определяем элемент по позиции курсора (структура уведомления
+    // зависит от версии заголовков, hit-test — стабильный API).
+    POINT pt = {};
+    ::GetCursorPos(&pt);
+    ::ScreenToClient(tree_, &pt);
+
+    TVHITTESTINFO hti = {};
+    hti.pt = pt;
+    TreeView_HitTest(tree_, &hti);
+    if (hti.hItem == nullptr) return false;
+
+    const int idx = ItemData(tree_, hti.hItem);
     if (idx < 0 || idx >= static_cast<int>(items_.size())) return false;
+
     std::error_code ec;
     if (std::filesystem::is_directory(items_[idx], ec)) {
         return false; // папку раскрывает/сворачивает само дерево
     }
-    OpenItem(nd->itemNew);
+    OpenItem(hti.hItem);
     return true;
 }
 

@@ -30,7 +30,7 @@ public:
 private:
     static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                         DWORD_PTR, DWORD_PTR);
-    static LRESULT HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    LRESULT HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     void AppendOutput(const char* data, std::size_t size);
     void DrainOutput();
@@ -42,7 +42,7 @@ private:
     PtySession pty_;
     std::mutex mu_;
     std::string pending_;
-    LRESULT oldProc_ = nullptr;
+    LRESULT oldProc_ = 0;
     HFONT font_ = nullptr;
     bool visible_ = false;
 
