@@ -54,13 +54,26 @@ bool RunSelfTest(Giga::Application& app)
     // Проверяем и ввод, и вывод: команда собирает маркер из частей, поэтому
     // эхо ввода (где маркер целиком не встречается) не даёт ложноположительный
     // результат, а вывод команды — отдельная строка с маркером.
-    if (!app.SendTerminalText(L"Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')\r")) {
+    const std::wstring command = L"Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')";
+    if (!app.SendTerminalText(command)) {
         LogLine(L"selftest: send failed (pty not running)");
         return false;
     }
+    // Отправляем Enter отдельно после короткой паузы: в один write PSReadLine
+    // иногда теряет/склеивает Enter, и команда не выполняется.
+    PumpUntil([] { return false; }, 300);
+    if (!app.SendTerminalText(L"\r")) {
+        LogLine(L"selftest: send Enter failed");
+        return false;
+    }
 
-    const bool echoed = PumpUntil(
-        [&] { return app.TerminalContainsSanitized(L"ZERO_SELFTEST_OK"); }, 20000);
+    auto markerFound = [&] { return app.TerminalContainsSanitized(L"ZERO_SELFTEST_OK"); };
+    bool echoed = PumpUntil(markerFound, 8000);
+    if (!echoed) {
+        LogLine(L"selftest: retrying Enter");
+        app.SendTerminalText(L"\r");
+        echoed = PumpUntil(markerFound, 20000);
+    }
     LogLine(L"selftest: markerFound=%d", echoed ? 1 : 0);
     if (!echoed) {
         wchar_t tail[2048] = {};
