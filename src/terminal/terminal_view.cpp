@@ -242,6 +242,15 @@ bool TerminalView::ContainsLine(const wchar_t* line) const
 
 // Selftest/диагностика передают широкую строку; конвертируем в UTF-8
 // (именно этот код pty и ждёт).
+bool TerminalView::ContainsSanitized(const wchar_t* needle) const
+{
+    if (needle == nullptr) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(transcriptMu_);
+    return StripAnsiSequences(transcript_).find(needle) != std::wstring::npos;
+}
+
 bool TerminalView::SendText(const std::wstring& text)
 {
     if (edit_ == nullptr || !pty_.IsRunning()) {

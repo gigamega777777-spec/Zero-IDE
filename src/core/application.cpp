@@ -161,6 +161,11 @@ bool Application::TerminalContainsLine(const wchar_t* line) const
     return terminal_ != nullptr && terminal_->ContainsLine(line);
 }
 
+bool Application::TerminalContainsSanitized(const wchar_t* needle) const
+{
+    return terminal_ != nullptr && terminal_->ContainsSanitized(needle);
+}
+
 bool Application::SendTerminalText(const std::wstring& text)
 {
     return terminal_ != nullptr && terminal_->SendText(text);

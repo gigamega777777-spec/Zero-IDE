@@ -51,16 +51,17 @@ bool RunSelfTest(Giga::Application& app)
         return false;
     }
 
-    // Проверяем и ввод, и вывод: команда эхом печатает маркер отдельной
-    // строкой (эхо ввода, если оно есть, содержит префикс "echo ").
-    if (!app.SendTerminalText(L"echo ZERO_SELFTEST_OK\r")) {
+    // Проверяем и ввод, и вывод: команда собирает маркер из частей, поэтому
+    // эхо ввода (где маркер целиком не встречается) не даёт ложноположительный
+    // результат, а вывод команды — отдельная строка с маркером.
+    if (!app.SendTerminalText(L"Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')\r")) {
         LogLine(L"selftest: send failed (pty not running)");
         return false;
     }
 
     const bool echoed = PumpUntil(
-        [&] { return app.TerminalContainsLine(L"ZERO_SELFTEST_OK"); }, 20000);
-    LogLine(L"selftest: inputEcho=%d", echoed ? 1 : 0);
+        [&] { return app.TerminalContainsSanitized(L"ZERO_SELFTEST_OK"); }, 20000);
+    LogLine(L"selftest: markerFound=%d", echoed ? 1 : 0);
     return echoed;
 }
 

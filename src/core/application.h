@@ -43,6 +43,7 @@ public:
     bool TerminalHasOutput() const;
     bool TerminalContains(const wchar_t* needle) const;
     bool TerminalContainsLine(const wchar_t* line) const;
+    bool TerminalContainsSanitized(const wchar_t* needle) const;
     bool SendTerminalText(const std::wstring& text);
 
 private:
