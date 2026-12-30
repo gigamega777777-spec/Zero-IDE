@@ -233,7 +233,7 @@ LRESULT CALLBACK TerminalView::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
     // (включая Ctrl+букву, например Ctrl+C) приходят как WM_CHAR — они
     // форвардятся ниже, чтобы не отправлять управляющие символы дважды.
     if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
-        if (wParam == VK_V && (::GetKeyState(VK_CONTROL) & 0x8000)) {
+        if (wParam == 'V' && (::GetKeyState(VK_CONTROL) & 0x8000)) {
             if (::OpenClipboard(hwnd)) {
                 if (HANDLE data = ::GetClipboardData(CF_UNICODETEXT)) {
                     if (const auto* text = static_cast<const wchar_t*>(::GlobalLock(data))) {
