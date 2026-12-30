@@ -54,7 +54,7 @@ bool RunSelfTest(Giga::Application& app)
     // Проверяем и ввод, и вывод: команда собирает маркер из частей, поэтому
     // эхо ввода (где маркер целиком не встречается) не даёт ложноположительный
     // результат, а вывод команды — отдельная строка с маркером.
-    if (!app.SendTerminalText(L"Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')\r\n")) {
+    if (!app.SendTerminalText(L"Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')\r")) {
         LogLine(L"selftest: send failed (pty not running)");
         return false;
     }
