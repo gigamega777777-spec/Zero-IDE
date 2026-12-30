@@ -22,7 +22,7 @@ bool AddFontMemory(const void* data, std::size_t size, HANDLE* outFont)
         return false;
     }
 
-    const HANDLE font = ::AddFontMemResourceExW(data, static_cast<DWORD>(size), nullptr, nullptr);
+    const HANDLE font = ::AddFontMemResourceExW(data, static_cast<DWORD>(size), nullptr);
     if (font == nullptr) {
         if (outFont != nullptr) {
             *outFont = nullptr;
@@ -40,11 +40,11 @@ struct FontFamilyContext {
     bool found;
 };
 
-int CALLBACK EnumFontFamilyProc(LPLOGFONTW logFont, LPWDSTR /*txt*/, LPARAM lParam, DWORD_PTR)
+int CALLBACK EnumFontFamilyProc(LPLOGFONTW logFont, LPWSTR /*txt*/, LPARAM lParam, DWORD_PTR)
 {
     auto* ctx = reinterpret_cast<FontFamilyContext*>(lParam);
     if (logFont != nullptr && logFont->lfFaceName != nullptr &&
-        ::CompareStringOrdinal(logFont->lfFaceName, -1, ctx->family, -1, TRUE) == CSTR_EQUAL) {
+        ::lstrcmpiW(logFont->lfFaceName, ctx->family) == 0) {
         ctx->found = true;
         return 0; // остановить перечисление
     }
