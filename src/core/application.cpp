@@ -30,9 +30,34 @@ const wchar_t kMainWindowClass[] = L"ZeroIDE.MainWindow";
 // Идентификатор пользовательских данных окна, в котором храним указатель на Application.
 constexpr intptr_t kGwlpUserDataApp = 0;
 
-// Регистрирует JetBrains Mono: сначала встроенный в exe ресурс (TTF в RCDATA),
-// затем — файл рядом с exe (фолбэк для локальной сборки). Регистрация из памяти
-// через AddFontMemResourceEx не требует установки шрифта в систему.
+// Встраиваемый TTF регистрируется через AddFontResourceEx с временной копией
+// в %TEMP%: этот API принимает путь, а не память, и стабильно связывается
+// с gdi32. Файл удаляется в деструкторе Application.
+bool WriteTempFont(const std::vector<unsigned char>& data, std::wstring& path)
+{
+    wchar_t temp[MAX_PATH] = {};
+    const DWORD n = ::GetTempPathW(MAX_PATH, temp);
+    if (n == 0 || n >= MAX_PATH) {
+        return false;
+    }
+    path = std::wstring(temp) + L"ZeroIDE-font-" + std::to_wstring(::GetCurrentProcessId()) + L".ttf";
+
+    HANDLE h = ::CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    DWORD written = 0;
+    const bool ok = ::WriteFile(h, data.data(), static_cast<DWORD>(data.size()), &written, nullptr) != 0
+                    && written == data.size();
+    ::CloseHandle(h);
+    if (!ok) {
+        ::DeleteFileW(path.c_str());
+        path.clear();
+    }
+    return ok;
+}
+
 bool LoadFontResource(HINSTANCE instance, std::vector<unsigned char>& data)
 {
     const HRSRC resource = ::FindResourceW(
@@ -61,22 +86,31 @@ bool LoadFontResource(HINSTANCE instance, std::vector<unsigned char>& data)
     return true;
 }
 
-void LoadEditorFont(HINSTANCE instance, HANDLE& fontMem, std::vector<unsigned char>& fontData)
+void LoadEditorFont(HINSTANCE instance, HANDLE& fontRes, std::wstring& fontTempPath)
 {
+    fontRes = nullptr;
+    fontTempPath.clear();
+
     std::vector<unsigned char> data;
     if (LoadFontResource(instance, data)) {
-        HANDLE font = nullptr;
-        if (Diag::RegisterFontMemory(data.data(), data.size(), &font)) {
-            fontMem = font;
-            fontData = std::move(data);
-            if (Diag::FontFamilyAvailable(L"JetBrains Mono")) {
-                Diag::LogLine(L"font: embedded JetBrains Mono registered");
-            } else {
-                Diag::LogLine(L"font: embedded JetBrains Mono registered (family not enumerated)");
+        std::wstring temp;
+        if (WriteTempFont(data, temp)) {
+            HANDLE res = ::AddFontResourceExW(temp.c_str(), FR_PRIVATE, nullptr);
+            if (res != nullptr) {
+                fontRes = res;
+                fontTempPath = temp;
+                if (Diag::FontFamilyAvailable(L"JetBrains Mono")) {
+                    Diag::LogLine(L"font: embedded JetBrains Mono registered (temp copy)");
+                } else {
+                    Diag::LogLine(L"font: embedded JetBrains Mono registered (temp copy, family not selected)");
+                }
+                return;
             }
-            return;
+            Diag::LogLine(L"font: AddFontResourceExW(temp) failed: %lu", ::GetLastError());
+            ::DeleteFileW(temp.c_str());
+        } else {
+            Diag::LogLine(L"font: temp font file failed: %lu", ::GetLastError());
         }
-        Diag::LogLine(L"font: AddFontMemResourceEx failed: %lu", ::GetLastError());
     } else {
         Diag::LogLine(L"font: embedded font resource not found");
     }
@@ -95,10 +129,12 @@ void LoadEditorFont(HINSTANCE instance, HANDLE& fontMem, std::vector<unsigned ch
         Diag::LogLine(L"font: bundled font not found: %s", fontPath.c_str());
         return;
     }
-    if (!::AddFontResourceExW(fontPath.c_str(), FR_PRIVATE, nullptr)) {
+    HANDLE res = ::AddFontResourceExW(fontPath.c_str(), FR_PRIVATE, nullptr);
+    if (res == nullptr) {
         Diag::LogLine(L"font: AddFontResourceEx failed: %lu", ::GetLastError());
         return;
     }
+    fontRes = res;
     Diag::LogLine(L"font: registered beside exe: %s", fontPath.c_str());
 }
 
@@ -147,11 +183,14 @@ Application::~Application()
         ::DestroyWindow(mainWnd_);
         mainWnd_ = nullptr;
     }
-    if (fontMem_ != nullptr) {
-        Diag::UnregisterFontMemory(fontMem_);
-        fontMem_ = nullptr;
+    if (fontRes_ != nullptr) {
+        ::RemoveFontResourceEx(fontRes_);
+        fontRes_ = nullptr;
     }
-    fontData_.clear();
+    if (!fontTempPath_.empty()) {
+        ::DeleteFileW(fontTempPath_.c_str());
+        fontTempPath_.clear();
+    }
     if (accelTable_ != nullptr) {
         ::DestroyAcceleratorTable(accelTable_);
         accelTable_ = nullptr;
@@ -162,7 +201,7 @@ bool Application::Initialize()
 {
     Diag::LogInit();
     Diag::LogLine(L"app: init start build=%s", Diag::kBuildId);
-    LoadEditorFont(instance_, fontMem_, fontData_);
+    LoadEditorFont(instance_, fontRes_, fontTempPath_);
 
     // 0. Инициализируем Common Controls (требуется для STATUSCLASSNAME / строка состояния).
     INITCOMMONCONTROLSEX icc = {};

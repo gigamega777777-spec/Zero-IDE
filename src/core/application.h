@@ -61,10 +61,9 @@ private:
 
     HACCEL accelTable_ = nullptr;
 
-    // Встроенный шрифт (AddFontMemResourceEx) и данные, которые должны жить,
-    // пока шрифт зарегистрирован.
-    HANDLE fontMem_ = nullptr;
-    std::vector<unsigned char> fontData_;
+    // Встроенный шрифт: временная копия TTF в %TEMP% + хэндл регистрации (FR_PRIVATE).
+    HANDLE fontRes_ = nullptr;
+    std::wstring fontTempPath_;
 
     // Создание главного окна и дочерних элементов.
     bool CreateMainWindow();
