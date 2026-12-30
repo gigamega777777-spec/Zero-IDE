@@ -15,6 +15,23 @@ namespace Giga::Terminal {
 
 namespace {
 
+std::wstring ResolvePowerShellExe()
+{
+    // Ищем полный путь: CreateProcessW с относительным именем и псевдоконсолью
+    // в некоторых окружениях возвращает ERROR_FILE_NOT_FOUND (2), хотя файл
+    // доступен через PATH/системный каталог.
+    wchar_t path[MAX_PATH] = {};
+    const DWORD n = ::SearchPathW(nullptr, L"powershell.exe", L".exe", MAX_PATH, path, nullptr);
+    if (n > 0 && n < MAX_PATH) {
+        return std::wstring(path);
+    }
+    wchar_t sysDir[MAX_PATH] = {};
+    if (::GetSystemDirectoryW(sysDir, MAX_PATH) > 0) {
+        return std::wstring(sysDir) + L"\\powershell.exe";
+    }
+    return L"powershell.exe";
+}
+
 std::string Utf8FromWchar(WPARAM ch)
 {
     if (ch == 0) return std::string();
@@ -109,8 +126,9 @@ bool TerminalView::Start()
 
 bool TerminalView::StartPty()
 {
-    const std::wstring exe = L"powershell.exe";
-    const std::wstring cmdLine = L"powershell.exe -NoLogo";
+    const std::wstring exe = ResolvePowerShellExe();
+    const std::wstring cmdLine = exe + L" -NoLogo";
+    LogLine(L"terminal: pty exe=%s", exe.c_str());
     const bool ok = pty_.Start(exe, cmdLine, L"", [this](const char* data, std::size_t size) {
         AppendOutput(data, size);
     });
