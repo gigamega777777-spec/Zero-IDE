@@ -144,6 +144,10 @@ bool TerminalView::Start()
         return false;
     }
 
+    // Сеттим userdata сразу после создания: подкласс вешается позже, и
+    // WM_NCCREATE (который обычно задаёт this) уже не придёт.
+    ::SetWindowLongPtrW(edit_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+
     // Контрол создаётся скрытым: видимость управляется SetVisible/Layout,
     // иначе он появляется 0×0 в случайном месте при старте.
     if (visible_) {
