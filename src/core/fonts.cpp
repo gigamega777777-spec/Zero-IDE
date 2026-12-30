@@ -4,6 +4,11 @@
 #include <string.h>
 #include <wchar.h>
 
+// В этом SDK-компоновке функция не объявлена в windows.h; сигнатура
+// документирована и стабильна, дублирующее объявление безопасно.
+extern "C" WINBASEAPI HANDLE WINAPI AddFontMemResourceExW(const void* pb, DWORD cb, LPCWSTR lpszNames);
+extern "C" WINBASEAPI BOOL WINAPI RemoveFontMemResourceEx(HANDLE h);
+
 namespace Giga::Diag {
 
 namespace {
