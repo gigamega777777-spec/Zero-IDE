@@ -45,6 +45,10 @@ TerminalView::TerminalView(HWND parent, HINSTANCE inst)
 
 TerminalView::~TerminalView()
 {
+    if (edit_ != nullptr) {
+        ::KillTimer(edit_, kWatchdogTimer);
+    }
+
     // Сначала останавливаем сессию и поток чтения: иначе reader может
     // обращаться к pending_/mu_ после их уничтожения (порядок членов).
     pty_.Stop();
@@ -92,25 +96,50 @@ bool TerminalView::Start()
     // Подкласс: перехватываем ввод и отправляем в псевдоконсоль.
     ::SetWindowSubclass(edit_, &TerminalView::SubclassProc, 1, 0);
 
-    const std::wstring exe = L"powershell.exe";
-    const std::wstring cmdLine = L"powershell.exe -NoLogo";
-    bool ok = pty_.Start(exe, cmdLine, L"", [this](const char* data, std::size_t size) {
-        AppendOutput(data, size);
-    });
+    const bool ok = StartPty();
     if (ok && edit_ != nullptr) {
         ResizeTerminal();
-    } else {
-        LogLine(L"terminal: pty start failed");
     }
     return ok;
+}
+
+bool TerminalView::StartPty()
+{
+    const std::wstring exe = L"powershell.exe";
+    const std::wstring cmdLine = L"powershell.exe -NoLogo";
+    const bool ok = pty_.Start(exe, cmdLine, L"", [this](const char* data, std::size_t size) {
+        AppendOutput(data, size);
+    });
+    LogLine(ok ? L"terminal: pty StartPty ok" : L"terminal: pty StartPty failed");
+    return ok;
+}
+
+void TerminalView::AppendText(const std::wstring& text)
+{
+    if (edit_ == nullptr || text.empty()) {
+        return;
+    }
+    const LRESULT len = ::SendMessageW(edit_, WM_GETTEXTLENGTH, 0, 0);
+    ::SendMessageW(edit_, EM_SETSEL, len, len);
+    ::SendMessageW(edit_, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(text.c_str()));
+    ::SendMessageW(edit_, EM_SCROLLCARET, 0, 0);
+}
+
+void TerminalView::AppendDiagnostic(const wchar_t* text)
+{
+    LogLine(L"terminal: diagnostic: %s", text);
+    AppendText(text);
 }
 
 void TerminalView::AppendOutput(const char* data, std::size_t size)
 {
     static int logged = 0;
+    outputBytes_.fetch_add(static_cast<unsigned long long>(size),
+                                     std::memory_order_relaxed);
     if (logged < 50) {
         ++logged;
-        LogLine(L"terminal: append %lu bytes", static_cast<unsigned long>(size));
+        LogLine(L"terminal: append %lu bytes total=%llu", static_cast<unsigned long>(size),
+                outputBytes_.load());
     }
     { // Потокобезопасное накопление в буфер.
         std::lock_guard<std::mutex> lock(mu_);
@@ -139,10 +168,15 @@ void TerminalView::DrainOutput()
                           wide.data(), wlen);
 
     // Дописываем в конец EDIT и прокручиваем к новому каретке.
-    LRESULT len = ::SendMessageW(edit_, WM_GETTEXTLENGTH, 0, 0);
-    ::SendMessageW(edit_, EM_SETSEL, len, len);
-    ::SendMessageW(edit_, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(wide.c_str()));
-    ::SendMessageW(edit_, EM_SCROLLCARET, 0, 0);
+    AppendText(wide);
+
+    static int logged = 0;
+    if (logged < 20) {
+        ++logged;
+        const int len = static_cast<int>(::SendMessageW(edit_, WM_GETTEXTLENGTH, 0, 0));
+        LogLine(L"terminal: edit len=%d visible=%d", len,
+                ::IsWindowVisible(edit_) ? 1 : 0);
+    }
 }
 
 LRESULT CALLBACK TerminalView::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
@@ -165,12 +199,62 @@ LRESULT CALLBACK TerminalView::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
         DrainOutput();
         return 0;
     }
+    if (msg == WM_TIMER && wParam == kWatchdogTimer) {
+        if (edit_ == nullptr) {
+            return 0;
+        }
+        const unsigned long long out = outputBytes_.load();
+        const int len = static_cast<int>(::SendMessageW(edit_, WM_GETTEXTLENGTH, 0, 0));
+        if (out == 0) {
+            if (watchdogAttempts_ < 1) {
+                ++watchdogAttempts_;
+                LogLine(L"terminal: no output after %u ms, restarting pty (attempt %d)",
+                        kWatchdogMs, watchdogAttempts_);
+                StartPty();
+                ::SetTimer(edit_, kWatchdogTimer, kWatchdogMs, nullptr);
+            } else {
+                LogLine(L"terminal: no output after restart; showing diagnostic");
+                AppendDiagnostic(L"\r\n[Zero IDE] ConPTY did not produce output. Check ZeroIDE.log.\r\n");
+                ::KillTimer(edit_, kWatchdogTimer);
+            }
+        } else if (len == 0) {
+            LogLine(L"terminal: %llu output bytes but EDIT text length=0", out);
+            AppendDiagnostic(L"\r\n[Zero IDE] Output received but editor is empty. Check ZeroIDE.log.\r\n");
+            ::KillTimer(edit_, kWatchdogTimer);
+        } else {
+            LogLine(L"terminal: output received, EDIT length=%d", len);
+            ::KillTimer(edit_, kWatchdogTimer);
+        }
+        return 0;
+    }
     // Перенаправляем ввод в псевдоконсоль.
     // Клавиши, не генерирующие WM_CHAR (стрелки, Home/End, PgUp/PgDn,
     // Insert/Delete, Esc), обрабатываем здесь. Enter/Backspace/Tab/буквы
     // (включая Ctrl+букву, например Ctrl+C) приходят как WM_CHAR — они
     // форвардятся ниже, чтобы не отправлять управляющие символы дважды.
     if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+        if (wParam == VK_V && (::GetKeyState(VK_CONTROL) & 0x8000)) {
+            if (::OpenClipboard(hwnd)) {
+                if (HANDLE data = ::GetClipboardData(CF_UNICODETEXT)) {
+                    if (const auto* text = static_cast<const wchar_t*>(::GlobalLock(data))) {
+                        std::wstring wide(text);
+                        ::GlobalUnlock(data);
+                        const int n = ::WideCharToMultiByte(
+                            CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()),
+                            nullptr, 0, nullptr, nullptr);
+                        if (n > 0) {
+                            std::string utf8(static_cast<std::size_t>(n), '\0');
+                            ::WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                                                  static_cast<int>(wide.size()), utf8.data(), n,
+                                                  nullptr, nullptr);
+                            pty_.Write(utf8);
+                        }
+                    }
+                }
+                ::CloseClipboard();
+            }
+            return 0;
+        }
         switch (wParam) {
         case VK_LEFT:   pty_.Write("\x1b[D"); break;
         case VK_RIGHT:  pty_.Write("\x1b[C"); break;
@@ -212,8 +296,14 @@ std::string TerminalView::EncodeChar(WPARAM ch)
 void TerminalView::SetVisible(bool visible)
 {
     visible_ = visible;
-    if (edit_ != nullptr) {
-        ::ShowWindow(edit_, visible ? SW_SHOW : SW_HIDE);
+    if (edit_ == nullptr) {
+        return;
+    }
+    ::ShowWindow(edit_, visible ? SW_SHOW : SW_HIDE);
+    if (visible && !watchdogStarted_) {
+        watchdogStarted_ = true;
+        watchdogAttempts_ = 0;
+        ::SetTimer(edit_, kWatchdogTimer, kWatchdogMs, nullptr);
     }
 }
 

@@ -53,12 +53,9 @@ BEGIN
     "^O",            ID_FILE_OPEN
     "^S",            ID_FILE_SAVE
     "S",             ID_FILE_SAVE_AS, VIRTKEY, CONTROL, SHIFT
-    "^Z",            ID_EDIT_UNDO
-    "^Y",            ID_EDIT_REDO
-    "^X",            ID_EDIT_CUT
-    "^C",            ID_EDIT_COPY
-    "^V",            ID_EDIT_PASTE
-    "^A",            ID_EDIT_SELECT_ALL
+    // Текстовые сочетания (Ctrl+C/V/X/A/Z/Y) намеренно не перечислены:
+    // Scintilla обрабатывает их сам, а терминал должен получать их как ввод
+    // (Ctrl+C = 0x03, Ctrl+V = вставка из буфера, Ctrl+A = 0x01 для readline).
     "E",             ID_VIEW_TOGGLE_EXPLORER, VIRTKEY, CONTROL, SHIFT
     "T",             ID_VIEW_TOGGLE_TERMINAL, VIRTKEY, CONTROL, SHIFT
     "L",             ID_HELP_LOG,            VIRTKEY, CONTROL, SHIFT

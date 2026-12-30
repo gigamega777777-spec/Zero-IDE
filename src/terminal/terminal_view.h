@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstddef>
 #include <string>
 #include <mutex>
@@ -32,6 +33,9 @@ private:
                                         DWORD_PTR, DWORD_PTR);
     LRESULT HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
+    bool StartPty();
+    void AppendText(const std::wstring& text);
+    void AppendDiagnostic(const wchar_t* text);
     void AppendOutput(const char* data, std::size_t size);
     void DrainOutput();
     std::string EncodeChar(WPARAM ch);
@@ -45,6 +49,12 @@ private:
     LRESULT oldProc_ = 0;
     HFONT font_ = nullptr;
     bool visible_ = false;
+
+    std::atomic<unsigned long long> outputBytes_{0};
+    bool watchdogStarted_ = false;
+    int watchdogAttempts_ = 0;
+    static constexpr UINT_PTR kWatchdogTimer = 1;
+    static constexpr UINT kWatchdogMs = 8000;
 
     static constexpr UINT WM_TERM_DATA = WM_APP + 1;
 };

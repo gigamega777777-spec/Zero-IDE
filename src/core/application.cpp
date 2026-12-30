@@ -79,7 +79,8 @@ Application::~Application()
 
 bool Application::Initialize()
 {
-    Diag::LogLine(L"app: init start");
+    Diag::LogInit();
+    Diag::LogLine(L"app: init start build=%s", Diag::kBuildId);
     LoadBundledFont();
 
     // 0. Инициализируем Common Controls (требуется для STATUSCLASSNAME / строка состояния).
@@ -323,13 +324,17 @@ void Application::OnCommand(WORD commandId)
         }
         break;
     }
-    case ID_HELP_ABOUT:
-        ::MessageBoxW(mainWnd_,
-                      L"Zero IDE — минималистичная среда разработчика.\n"
-                      L"Стек: C++17, Win32 API, Scintilla + Lexilla.",
-                      L"О программе",
+    case ID_HELP_ABOUT: {
+        wchar_t about[600] = {};
+        ::StringCchPrintfW(about, sizeof(about) / sizeof(about[0]),
+                           L"Zero IDE — минималистичная среда разработчика.\n"
+                           L"Стек: C++17, Win32 API, Scintilla + Lexilla.\n"
+                           L"Build: %s",
+                           Diag::kBuildId);
+        ::MessageBoxW(mainWnd_, about, L"О программе",
                       MB_OK | MB_ICONINFORMATION);
         break;
+    }
     default:
         break;
     }
@@ -541,7 +546,7 @@ void Application::Layout()
     // Принудительная перерисовка клиентской области, чтобы при
     // показе/скрытии панелей не оставалось визуальных артефактов
     // (дублирование редактора).
-    ::InvalidateRect(mainWnd_, nullptr, FALSE);
+    ::InvalidateRect(mainWnd_, nullptr, TRUE);
     ::UpdateWindow(mainWnd_);
 }
 

@@ -178,12 +178,9 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     hInW_ = inW;
     hOutR_ = outR;
 
-    // Дочерний процесс не должен наследовать pipe-хэндлы: они нужны
-    // псевдоконсоли/приложению, а не дочернему процессу.
-    ::SetHandleInformation(inR, HANDLE_FLAG_INHERIT, 0);
-    ::SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0);
-    ::SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
-    ::SetHandleInformation(outW, HANDLE_FLAG_INHERIT, 0);
+    // Оставляем дефолтное поведение CreatePipe/CreateProcess (как в
+    // официальном примере ConPTY): не отключаем наследование хэндлов,
+    // чтобы не менять поведение псевдоконсоли.
 
     STARTUPINFOEXW si = {};
     // При EXTENDED_STARTUPINFO_PRESENT cb — размер STARTUPINFOEX.
