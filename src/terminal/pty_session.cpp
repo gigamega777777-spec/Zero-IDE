@@ -240,10 +240,19 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     // При EXTENDED_STARTUPINFO_PRESENT cb — размер STARTUPINFOEX.
     si.StartupInfo.cb = sizeof(si);
 
-    // Двухступенчатое создание списка атрибутов (сначала размер, потом буфер).
+    // Двухступенчатое создание списка атрибутов: первый вызов с NULL
+    // возвращает FALSE/ERROR_INSUFFICIENT_BUFFER (122) и требуемый размер —
+    // это норма, а не ошибка. Вторая инициализация с буфером должна успешно
+    // завершиться.
     SIZE_T attrSize = 0;
-    if (!::InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize)) {
+    if (!::InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize) &&
+        ::GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
         LogLine(L"pty: InitializeProcThreadAttributeList(size) failed: %lu", ::GetLastError());
+        CleanupHandles();
+        return false;
+    }
+    if (attrSize == 0) {
+        LogLine(L"pty: InitializeProcThreadAttributeList size is 0");
         CleanupHandles();
         return false;
     }
