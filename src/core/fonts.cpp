@@ -1,13 +1,8 @@
 // fonts.cpp — регистрация JetBrains Mono из встроенного ресурса (TTF в памяти).
 #include "fonts.h"
 
-#include <cwchar>
 #include <string.h>
-
-// В ряде SDK-компоновках эти два API не объявлены в windows.h; сигнатуры
-// документированы и стабильны, дублирующее объявление безопасно.
-extern "C" WINBASEAPI HANDLE WINAPI AddFontMemResourceExW(const void* pb, DWORD cb, LPCWSTR lpszNames);
-extern "C" WINBASEAPI BOOL WINAPI RemoveFontMemResourceEx(HANDLE h);
+#include <wchar.h>
 
 namespace Giga::Diag {
 
@@ -22,6 +17,7 @@ bool AddFontMemory(const void* data, std::size_t size, HANDLE* outFont)
         return false;
     }
 
+    // Документированная сигнатура: (pb, cb, lpszNames) — 3 аргумента.
     const HANDLE font = ::AddFontMemResourceExW(data, static_cast<DWORD>(size), nullptr);
     if (font == nullptr) {
         if (outFont != nullptr) {
@@ -33,22 +29,6 @@ bool AddFontMemory(const void* data, std::size_t size, HANDLE* outFont)
         *outFont = font;
     }
     return true;
-}
-
-struct FontFamilyContext {
-    const wchar_t* family;
-    bool found;
-};
-
-int CALLBACK EnumFontFamilyProc(LPLOGFONTW logFont, LPWSTR /*txt*/, LPARAM lParam, DWORD_PTR)
-{
-    auto* ctx = reinterpret_cast<FontFamilyContext*>(lParam);
-    if (logFont != nullptr && logFont->lfFaceName != nullptr &&
-        ::lstrcmpiW(logFont->lfFaceName, ctx->family) == 0) {
-        ctx->found = true;
-        return 0; // остановить перечисление
-    }
-    return 1;
 }
 
 } // namespace
@@ -71,10 +51,27 @@ bool FontFamilyAvailable(const wchar_t* family)
         return false;
     }
 
-    FontFamilyContext context{family, false};
-    ::EnumFontFamiliesExW(nullptr, nullptr, &EnumFontFamilyProc,
-                          reinterpret_cast<LPARAM>(&context), 0);
-    return context.found;
+    // Не перечисляем шрифты (там легко попасться сигнатуры колбэков/семейства),
+    // а создаём шрифт и смотрим, какой гарнитура реально выбран в контексте.
+    HDC dc = ::CreateCompatibleDC(nullptr);
+    if (dc == nullptr) {
+        return false;
+    }
+
+    bool found = false;
+    HFONT font = ::CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                              CLEARTYPE_QUALITY, FIXED_PITCH, family);
+    if (font != nullptr) {
+        ::SelectObject(dc, font);
+        wchar_t face[64] = {};
+        if (::GetTextFaceW(dc, 64, face) > 0 && ::lstrcmpiW(face, family) == 0) {
+            found = true;
+        }
+        ::DeleteObject(font);
+    }
+    ::DeleteDC(dc);
+    return found;
 }
 
 } // namespace Giga::Diag
