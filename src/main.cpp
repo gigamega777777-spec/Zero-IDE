@@ -54,7 +54,7 @@ bool RunSelfTest(Giga::Application& app)
     // Проверяем и ввод, и вывод: команда собирает маркер из частей, поэтому
     // эхо ввода (где маркер целиком не встречается) не даёт ложноположительный
     // результат, а вывод команды — отдельная строка с маркером.
-    if (!app.SendTerminalText(L"Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')\r")) {
+    if (!app.SendTerminalText(L"Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')\r\n")) {
         LogLine(L"selftest: send failed (pty not running)");
         return false;
     }
@@ -62,6 +62,11 @@ bool RunSelfTest(Giga::Application& app)
     const bool echoed = PumpUntil(
         [&] { return app.TerminalContainsSanitized(L"ZERO_SELFTEST_OK"); }, 20000);
     LogLine(L"selftest: markerFound=%d", echoed ? 1 : 0);
+    if (!echoed) {
+        wchar_t tail[2048] = {};
+        app.TerminalTailSanitized(tail, 2048);
+        LogLine(L"selftest: transcriptTail=%s", tail);
+    }
     return echoed;
 }
 

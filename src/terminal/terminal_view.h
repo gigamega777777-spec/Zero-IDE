@@ -30,6 +30,7 @@ public:
     bool Contains(const wchar_t* needle) const;
     bool ContainsLine(const wchar_t* line) const;
     bool ContainsSanitized(const wchar_t* needle) const;
+    void TerminalTailSanitized(wchar_t* buf, int cch) const;
     bool SendText(const std::wstring& text);
 
     // Пересчёт размеров в символы и ResizePseudoConsole.

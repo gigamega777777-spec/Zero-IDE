@@ -251,6 +251,23 @@ bool TerminalView::ContainsSanitized(const wchar_t* needle) const
     return StripAnsiSequences(transcript_).find(needle) != std::wstring::npos;
 }
 
+void TerminalView::TerminalTailSanitized(wchar_t* buf, int cch) const
+{
+    if (buf == nullptr || cch <= 0) {
+        return;
+    }
+    buf[0] = L'\0';
+    std::lock_guard<std::mutex> lock(transcriptMu_);
+    std::wstring clean = StripAnsiSequences(transcript_);
+    if (clean.size() > static_cast<std::size_t>(cch - 1)) {
+        clean.erase(0, clean.size() - static_cast<std::size_t>(cch - 1));
+    }
+    for (std::size_t i = 0; i < clean.size(); ++i) {
+        buf[i] = clean[i];
+    }
+    buf[clean.size()] = L'\0';
+}
+
 bool TerminalView::SendText(const std::wstring& text)
 {
     if (edit_ == nullptr || !pty_.IsRunning()) {

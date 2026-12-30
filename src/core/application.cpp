@@ -166,6 +166,17 @@ bool Application::TerminalContainsSanitized(const wchar_t* needle) const
     return terminal_ != nullptr && terminal_->ContainsSanitized(needle);
 }
 
+void Application::TerminalTailSanitized(wchar_t* buf, int cch) const
+{
+    if (terminal_ != nullptr) {
+        terminal_->TerminalTailSanitized(buf, cch);
+        return;
+    }
+    if (buf != nullptr && cch > 0) {
+        buf[0] = L'\0';
+    }
+}
+
 bool Application::SendTerminalText(const std::wstring& text)
 {
     return terminal_ != nullptr && terminal_->SendText(text);
