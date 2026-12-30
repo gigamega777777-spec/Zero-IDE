@@ -54,6 +54,54 @@ std::string Utf8FromWchar(WPARAM ch)
     return out;
 }
 
+// Убирает ANSI/VT-последовательности (CSI/OSC/прочие ESC), чтобы
+// сравнивать строки транскрипта с маркером без escape-мусора.
+std::wstring StripAnsiSequences(const std::wstring& text)
+{
+    std::wstring out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != L'\033') {
+            out.push_back(text[i]);
+            continue;
+        }
+        if (i + 1 >= text.size()) {
+            break;
+        }
+        if (text[i + 1] == L']') {
+            // OSC: до BEL или ST (ESC \)
+            i += 2;
+            while (i < text.size()) {
+                if (text[i] == L'\a') {
+                    ++i;
+                    break;
+                }
+                if (text[i] == L'\033' && i + 1 < text.size() && text[i + 1] == L'\\') {
+                    i += 2;
+                    break;
+                }
+                ++i;
+            }
+            continue;
+        }
+        if (text[i + 1] == L'[') {
+            // CSI: параметры/интермедиаты до финального байта 0x40–0x7E
+            i += 2;
+            while (i < text.size()) {
+                const wchar_t c = text[i];
+                if (c >= 0x40 && c <= 0x7E) {
+                    ++i;
+                    break;
+                }
+                ++i;
+            }
+            continue;
+        }
+        ++i; // прочая ESC-последовательность: пропускаем ESC и следующий байт
+    }
+    return out;
+}
+
 } // namespace
 
 TerminalView::TerminalView(HWND parent, HINSTANCE inst)
@@ -170,10 +218,14 @@ bool TerminalView::ContainsLine(const wchar_t* line) const
         return false;
     }
     std::lock_guard<std::mutex> lock(transcriptMu_);
+
+    // В транскрипте есть VT-последовательности (курсор, очистка экрана).
+    // Срезаем их, иначе строка вывода не совпадёт с маркером целиком.
+    std::wstring clean = StripAnsiSequences(transcript_);
     std::size_t pos = 0;
-    while (pos <= transcript_.size()) {
-        std::size_t end = transcript_.find(L'\n', pos);
-        std::wstring current = transcript_.substr(pos, end == std::wstring::npos ? std::wstring::npos : end - pos);
+    while (pos <= clean.size()) {
+        std::size_t end = clean.find(L'\n', pos);
+        std::wstring current = clean.substr(pos, end == std::wstring::npos ? std::wstring::npos : end - pos);
         if (!current.empty() && current.back() == L'\r') {
             current.pop_back();
         }
