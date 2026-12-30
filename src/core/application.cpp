@@ -86,18 +86,15 @@ bool LoadFontResource(HINSTANCE instance, std::vector<unsigned char>& data)
     return true;
 }
 
-void LoadEditorFont(HINSTANCE instance, HANDLE& fontRes, std::wstring& fontTempPath)
+void LoadEditorFont(HINSTANCE instance, std::wstring& fontTempPath)
 {
-    fontRes = nullptr;
     fontTempPath.clear();
 
     std::vector<unsigned char> data;
     if (LoadFontResource(instance, data)) {
         std::wstring temp;
         if (WriteTempFont(data, temp)) {
-            HANDLE res = ::AddFontResourceExW(temp.c_str(), FR_PRIVATE, nullptr);
-            if (res != nullptr) {
-                fontRes = res;
+            if (::AddFontResourceExW(temp.c_str(), FR_PRIVATE, nullptr) != 0) {
                 fontTempPath = temp;
                 if (Diag::FontFamilyAvailable(L"JetBrains Mono")) {
                     Diag::LogLine(L"font: embedded JetBrains Mono registered (temp copy)");
@@ -129,12 +126,10 @@ void LoadEditorFont(HINSTANCE instance, HANDLE& fontRes, std::wstring& fontTempP
         Diag::LogLine(L"font: bundled font not found: %s", fontPath.c_str());
         return;
     }
-    HANDLE res = ::AddFontResourceExW(fontPath.c_str(), FR_PRIVATE, nullptr);
-    if (res == nullptr) {
+    if (::AddFontResourceExW(fontPath.c_str(), FR_PRIVATE, nullptr) == 0) {
         Diag::LogLine(L"font: AddFontResourceEx failed: %lu", ::GetLastError());
         return;
     }
-    fontRes = res;
     Diag::LogLine(L"font: registered beside exe: %s", fontPath.c_str());
 }
 
@@ -183,11 +178,8 @@ Application::~Application()
         ::DestroyWindow(mainWnd_);
         mainWnd_ = nullptr;
     }
-    if (fontRes_ != nullptr) {
-        ::RemoveFontResourceEx(fontRes_);
-        fontRes_ = nullptr;
-    }
     if (!fontTempPath_.empty()) {
+        ::RemoveFontResourceExW(fontTempPath_.c_str(), FR_PRIVATE, nullptr);
         ::DeleteFileW(fontTempPath_.c_str());
         fontTempPath_.clear();
     }
@@ -201,7 +193,7 @@ bool Application::Initialize()
 {
     Diag::LogInit();
     Diag::LogLine(L"app: init start build=%s", Diag::kBuildId);
-    LoadEditorFont(instance_, fontRes_, fontTempPath_);
+    LoadEditorFont(instance_, fontTempPath_);
 
     // 0. Инициализируем Common Controls (требуется для STATUSCLASSNAME / строка состояния).
     INITCOMMONCONTROLSEX icc = {};

@@ -61,8 +61,8 @@ private:
 
     HACCEL accelTable_ = nullptr;
 
-    // Встроенный шрифт: временная копия TTF в %TEMP% + хэндл регистрации (FR_PRIVATE).
-    HANDLE fontRes_ = nullptr;
+    // Встроенный шрифт: временная копия TTF в %TEMP% (регистрируется через
+    // AddFontResourceExW/FR_PRIVATE; файл удаляется в деструкторе).
     std::wstring fontTempPath_;
 
     // Создание главного окна и дочерних элементов.
