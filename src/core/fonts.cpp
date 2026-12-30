@@ -4,6 +4,11 @@
 #include <cwchar>
 #include <string.h>
 
+// В ряде SDK-компоновках эти два API не объявлены в windows.h; сигнатуры
+// документированы и стабильны, дублирующее объявление безопасно.
+extern "C" WINBASEAPI HANDLE WINAPI AddFontMemResourceExW(const void* pb, DWORD cb, LPCWSTR lpszNames);
+extern "C" WINBASEAPI BOOL WINAPI RemoveFontMemResourceEx(HANDLE h);
+
 namespace Giga::Diag {
 
 namespace {
@@ -35,11 +40,11 @@ struct FontFamilyContext {
     bool found;
 };
 
-int CALLBACK EnumFontFamilyProc(LPLOGFONTW logFont, LPSTR /*txt*/, LPARAM /*lParam*/, DWORD_PTR)
+int CALLBACK EnumFontFamilyProc(LPLOGFONTW logFont, LPWDSTR /*txt*/, LPARAM lParam, DWORD_PTR)
 {
     auto* ctx = reinterpret_cast<FontFamilyContext*>(lParam);
     if (logFont != nullptr && logFont->lfFaceName != nullptr &&
-        _wcsicmp(logFont->lfFaceName, ctx->family) == 0) {
+        ::CompareStringOrdinal(logFont->lfFaceName, -1, ctx->family, -1, TRUE) == CSTR_EQUAL) {
         ctx->found = true;
         return 0; // остановить перечисление
     }

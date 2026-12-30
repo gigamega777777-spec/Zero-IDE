@@ -15,8 +15,6 @@
 #include <mutex>
 #include <string>
 
-namespace Giga::Diag {
-
 #if defined(__has_include)
 #if __has_include("build_id.h")
 #include "build_id.h"
@@ -26,6 +24,8 @@ namespace Giga::Diag {
 #else
 #define ZERO_IDE_BUILD_ID_HEADER_MISSING 1
 #endif
+
+namespace Giga::Diag {
 
 #ifdef ZERO_IDE_BUILD_ID_HEADER_MISSING
 inline constexpr wchar_t kBuildId[] = L"zeroide-dev";
@@ -250,7 +250,7 @@ struct TopLevelStats {
     int zeroIdeMainWindows;
 };
 
-BOOL CALLBACK LogTopLevelProc(HWND hwnd, LPARAM lParam)
+inline BOOL CALLBACK LogTopLevelProc(HWND hwnd, LPARAM lParam)
 {
     auto* stats = reinterpret_cast<TopLevelStats*>(lParam);
     wchar_t className[128] = {};

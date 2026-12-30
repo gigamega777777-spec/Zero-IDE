@@ -52,7 +52,7 @@ private:
     PtySession pty_;
     std::mutex mu_;
     std::string pending_; // неполный поток UTF-8 (ожидание хвостового кодюинта)
-    std::mutex transcriptMu_;
+    mutable std::mutex transcriptMu_;
     std::wstring transcript_; // для selftest/диагностики
     LRESULT oldProc_ = 0;
     HFONT font_ = nullptr;

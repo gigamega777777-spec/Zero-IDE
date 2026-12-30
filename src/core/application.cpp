@@ -35,8 +35,8 @@ constexpr intptr_t kGwlpUserDataApp = 0;
 // через AddFontMemResourceEx не требует установки шрифта в систему.
 bool LoadFontResource(HINSTANCE instance, std::vector<unsigned char>& data)
 {
-    const HGLOBAL resource = ::FindResourceW(
-        instance, MAKEINT_RESOURCEW(IDR_FONT_JETBRAINSMONO), MAKEINTRESOURCEW(RT_RCDATA));
+    const HRSRC resource = ::FindResourceW(
+        instance, MAKEINTRESOURCEW(IDR_FONT_JETBRAINSMONO), MAKEINTRESOURCEW(RT_RCDATA));
     if (resource == nullptr) {
         return false;
     }
