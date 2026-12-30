@@ -276,7 +276,7 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     cmdBuf.push_back(L'\0');
 
     PROCESS_INFORMATION pi = {};
-    const BOOL created = ::CreateProcessW(
+    const BOOL processCreated = ::CreateProcessW(
         exe.c_str(), cmdBuf.data(), nullptr, nullptr, FALSE,
         EXTENDED_STARTUPINFO_PRESENT, nullptr,
         cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi);
@@ -284,7 +284,7 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     ::DeleteProcThreadAttributeList(attrList);
     std::free(attrList);
 
-    if (!created) {
+    if (!processCreated) {
         LogLine(L"pty: CreateProcessW failed: %lu", ::GetLastError());
         CleanupHandles();
         return false;
