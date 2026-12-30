@@ -86,7 +86,7 @@ jobs:
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item $exe.FullName $stage
           Copy-Item (Join-Path (Split-Path $exe.FullName) "JetBrainsMono-Regular.ttf") $stage
-          Copy-Item "build/build_info.txt" $stage
+          Copy-Item "build/build_info.txt" "$stage\BUILD_INFO.txt"
           Copy-Item "resources/fonts/OFL.txt" $stage
           $readme = @(
             "Zero IDE $buildId",
