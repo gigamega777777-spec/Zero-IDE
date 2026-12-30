@@ -130,7 +130,7 @@ ZeroIDE-windows-x64-<build_id>.zip.sha256
 ### Smoke-тест
 
 `ZeroIDE.exe --selftest` (без окна/цикла сообщений) проверяет: шрифт зарегистрирован,
-ConPTY создан, есть вывод, и ввод работает (`Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')` → маркер `ZERO_SELFTEST_OK`).
+ConPTY создан, есть вывод, и ввод работает (`echo $env:COMPUTERNAME` → вывод имени компьютера; в логе `selftest: markerFound=1`).
 строка в транскрипте). Код возврата 0 = PASS, 1 = FAIL, 2 = инициализация.
 В CI это запускается автоматически на `windows-2022`; ручной тест на вашей
 Windows всё равно нужен (раннер может отличаться).

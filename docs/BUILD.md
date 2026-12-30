@@ -90,7 +90,7 @@ build\Release\ZeroIDE.exe
 build\Release\ZeroIDE.exe --selftest
 ```
 
-Проверяет шрифт, ConPTY, первый вывод и ввод/вывод (`Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')` → маркер `ZERO_SELFTEST_OK`).
+Проверяет шрифт, ConPTY, первый вывод и ввод/вывод (`echo $env:COMPUTERNAME` → вывод имени компьютера; в логе `selftest: markerFound=1`).
 В CI exe запускается отдельно, **без TTF рядом**, чтобы проверить встроенный
 шрифт; сам CI собирает чистый `build` и прогоняет этот режим.
 

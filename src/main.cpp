@@ -51,36 +51,46 @@ bool RunSelfTest(Giga::Application& app)
         return false;
     }
 
-    // Проверяем и ввод, и вывод: команда собирает маркер из частей, поэтому
-    // эхо ввода (где маркер целиком не встречается) не даёт ложноположительный
-    // результат, а вывод команды — отдельная строка с маркером.
-    const std::wstring command = L"Write-Output ('ZERO_' + 'SELFTEST_' + 'OK')";
-    if (!app.SendTerminalText(command)) {
-        LogLine(L"selftest: send failed (pty not running)");
-        return false;
+    // Проверяем ввод/вывод простой командой: эхо содержит команду, но не
+    // имя компьютера, поэтому вывод ($env:COMPUTERNAME) — уникальный маркер.
+    std::wstring host;
+    wchar_t hostBuf[256] = {};
+    DWORD hostLen = 256;
+    if (::GetComputerNameW(hostBuf, &hostLen) != 0 && hostLen > 0) {
+        host.assign(hostBuf, hostLen);
+    } else {
+        host = L"ZERO_SELFTEST_HOST";
     }
-    // Отправляем Enter отдельно после короткой паузы: в один write PSReadLine
-    // иногда теряет/склеивает Enter, и команда не выполняется.
-    PumpUntil([] { return false; }, 300);
-    if (!app.SendTerminalText(L"\r")) {
-        LogLine(L"selftest: send Enter failed");
-        return false;
-    }
+    const std::wstring command = L"echo $env:COMPUTERNAME";
+    auto found = [&] { return app.TerminalContainsSanitized(host.c_str()); };
 
-    auto markerFound = [&] { return app.TerminalContainsSanitized(L"ZERO_SELFTEST_OK"); };
-    bool echoed = PumpUntil(markerFound, 8000);
-    if (!echoed) {
-        LogLine(L"selftest: retrying Enter");
-        app.SendTerminalText(L"\r");
-        echoed = PumpUntil(markerFound, 20000);
+    bool ok = false;
+    const wchar_t* terminators[] = { L"\r", L"\n", L"\r\n" };
+    for (const wchar_t* term : terminators) {
+        // Ctrl+C очищает текущую строку, чтобы не копить лишние символы
+        // от предыдущего варианта терминатора.
+        app.SendTerminalText(L"\x03");
+        PumpUntil([] { return false; }, 200);
+        if (!app.SendTerminalText(command)) {
+            break;
+        }
+        PumpUntil([] { return false; }, 300);
+        if (!app.SendTerminalText(term)) {
+            break;
+        }
+        ok = PumpUntil(found, 6000);
+        if (ok) {
+            break;
+        }
+        LogLine(L"selftest: terminator failed, trying next");
     }
-    LogLine(L"selftest: markerFound=%d", echoed ? 1 : 0);
-    if (!echoed) {
+    LogLine(L"selftest: markerFound=%d", ok ? 1 : 0);
+    if (!ok) {
         wchar_t tail[2048] = {};
         app.TerminalTailSanitized(tail, 2048);
         LogLine(L"selftest: transcriptTail=%s", tail);
     }
-    return echoed;
+    return ok;
 }
 
 } // namespace
