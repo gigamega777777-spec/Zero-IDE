@@ -36,5 +36,8 @@
 // Идентификатор дочернего окна редактора
 #define IDC_EDITOR            50001
 
+// Встроенный шрифт JetBrains Mono (RCDATA; см. ZeroIDEFont.rc.in)
+#define IDR_FONT_JETBRAINSMONO 103
+
 // Идентификатор строки состояния
 #define IDC_STATUSBAR         50002

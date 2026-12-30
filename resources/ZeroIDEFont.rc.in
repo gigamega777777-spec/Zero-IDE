@@ -1,0 +1,9 @@
+// ZeroIDEFont.rc.in — шаблон, генерируемый CMake.
+// Шрифт встраивается в exe как RCDATA, чтобы ZeroIDE.exe работал и без
+// JetBrainsMono-Regular.ttf рядом. Путь подставляется абсолютным (в скомпилированном
+// ресурсе он не нужен, но так RC однозначно находит файл на этапе сборки).
+#ifndef IDR_FONT_JETBRAINSMONO
+#define IDR_FONT_JETBRAINSMONO 103
+#endif
+
+IDR_FONT_JETBRAINSMONO RCDATA "@ZERO_FONT_RCDATA_PATH@"

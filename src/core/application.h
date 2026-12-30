@@ -6,8 +6,11 @@
 #include <windows.h>
 #include <string>
 #include <memory>
+#include <vector>
 #include <filesystem>
 
+#include "core/log.h"
+#include "core/fonts.h"
 #include "editor/editor_view.h"
 
 namespace Giga::Project { class FileExplorer; }
@@ -35,6 +38,13 @@ public:
     // Запуск цикла сообщений. Возвращает код выхода из wParam сообщения WM_QUIT.
     int Run();
 
+    // Для selftest/диагностики: шрифт зарегистрирован в процессе?
+    bool FontAvailable() const;
+    bool TerminalHasOutput() const;
+    bool TerminalContains(const wchar_t* needle) const;
+    bool TerminalContainsLine(const wchar_t* line) const;
+    bool SendTerminalText(const std::wstring& text);
+
 private:
     HINSTANCE instance_;
     int cmdShow_;
@@ -51,12 +61,17 @@ private:
 
     HACCEL accelTable_ = nullptr;
 
+    // Встроенный шрифт (AddFontMemResourceEx) и данные, которые должны жить,
+    // пока шрифт зарегистрирован.
+    HANDLE fontMem_ = nullptr;
+    std::vector<unsigned char> fontData_;
+
     // Создание главного окна и дочерних элементов.
     bool CreateMainWindow();
     bool CreateStatusBar();
     bool CreateEditor();
 
-    // Оконная процедура главного окна (static, для 등록 класса).
+    // Оконная процедура главного окна (static, для регистрации класса).
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     // Обработка команд меню.

@@ -2,6 +2,70 @@ cmake_minimum_required(VERSION 3.15)
 project(ZeroIDE LANGUAGES CXX C)
 
 # ---------------------------------------------------------------------------
+# Идентификатор сборки: дата коммита + короткий SHA (+ пометки dirty/CI).
+# Он попадает в заголовок журнала, About, BUILD_INFO и имя артефакта, чтобы
+# скачанный сборки можно было однозначно сопоставить с логом и удалить/заменить.
+# ---------------------------------------------------------------------------
+set(ZERO_BUILD_ID_SUFFIX "" CACHE STRING "Дополнительная пометка сборки (например, -ci123)")
+
+execute_process(
+    COMMAND git rev-parse --short=12 HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE ZERO_GIT_SHA
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+execute_process(
+    COMMAND git log -1 --format=%cs
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE ZERO_GIT_DATE
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+execute_process(
+    COMMAND git status --porcelain
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE ZERO_DIRTY
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+
+if(NOT ZERO_GIT_SHA)
+    set(ZERO_GIT_SHA "nogit")
+endif()
+if(NOT ZERO_GIT_DATE)
+    string(TIMESTAMP ZERO_GIT_DATE "%Y%m%d" UTC)
+endif()
+if(NOT "${ZERO_DIRTY}" STREQUAL "")
+    set(ZERO_BUILD_DIRTY "dirty")
+else()
+    set(ZERO_BUILD_DIRTY "")
+endif()
+
+set(ZERO_BUILD_ID "zeroide-${ZERO_GIT_DATE}-${ZERO_GIT_SHA}${ZERO_BUILD_DIRTY}")
+if(NOT "${ZERO_BUILD_ID_SUFFIX}" STREQUAL "")
+    set(ZERO_BUILD_ID "${ZERO_BUILD_ID}${ZERO_BUILD_ID_SUFFIX}")
+endif()
+
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/build_id.h"
+     "// Сгенерировано CMake; не редактировать.\n"
+     "#pragma once\n\n"
+     "namespace Giga::Diag {\n"
+     "inline constexpr wchar_t kBuildId[] = L\"${ZERO_BUILD_ID}\";\n"
+     "}\n")
+
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/build_info.txt"
+     "build_id=${ZERO_BUILD_ID}\n"
+     "commit=${ZERO_GIT_SHA}\n"
+     "commit_date=${ZERO_GIT_DATE}\n"
+     "dirty=${ZERO_BUILD_DIRTY}\n"
+     "suffix=${ZERO_BUILD_ID_SUFFIX}\n")
+
+message(STATUS "Zero IDE build id: ${ZERO_BUILD_ID}")
+
+# ---------------------------------------------------------------------------
 # Глобальные настройки компилятора
 # ---------------------------------------------------------------------------
 set(CMAKE_CXX_STANDARD 17)
@@ -142,12 +206,15 @@ add_executable(ZeroIDE
     src/project/file_explorer.cpp
     src/terminal/pty_session.cpp
     src/terminal/terminal_view.cpp
+    src/core/fonts.cpp
     resources/ZeroIDE.rc
+    "${CMAKE_CURRENT_BINARY_DIR}/ZeroIDEFont.rc"
 )
 
 target_include_directories(ZeroIDE PRIVATE
     src
     resources
+    "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
 
 target_link_libraries(ZeroIDE PRIVATE
@@ -178,11 +245,21 @@ endif()
 
 # JetBrains Mono кладём рядом с exe: приложение регистрирует его через
 # AddFontResourceEx(FR_PRIVATE), чтобы шрифт работал без установки в систему.
+# Дополнительно встраиваем TTF в exe как RCDATA, поэтому файл не обязан
+# лежать рядом: zip можно распаковать/перенести как есть.
 add_custom_command(TARGET ZeroIDE POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/JetBrainsMono-Regular.ttf"
         "$<TARGET_FILE_DIR:ZeroIDE>/JetBrainsMono-Regular.ttf"
     COMMENT "Copy JetBrains Mono font next to ZeroIDE.exe")
+
+set(ZERO_FONT_RCDATA_PATH "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/JetBrainsMono-Regular.ttf")
+string(REPLACE "\\" "/" ZERO_FONT_RCDATA_PATH "${ZERO_FONT_RCDATA_PATH}")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/ZeroIDEFont.rc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/ZeroIDEFont.rc"
+    @ONLY
+)
 
 # ---------------------------------------------------------------------------
 # Тесты (опционально, этап после MVP)

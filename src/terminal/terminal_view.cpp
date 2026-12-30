@@ -2,6 +2,7 @@
 #include "terminal_view.h"
 
 #include "core/log.h"
+#include "core/fonts.h"
 
 using Giga::Diag::LogLine;
 
@@ -89,6 +90,9 @@ bool TerminalView::Start()
                          CLEARTYPE_QUALITY, FIXED_PITCH, L"JetBrains Mono");
     if (font_ != nullptr) {
         ::SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+        LogLine(Diag::FontFamilyAvailable(L"JetBrains Mono")
+                    ? L"terminal: font JetBrains Mono registered"
+                    : L"terminal: JetBrains Mono unavailable, fallback font");
     } else {
         LogLine(L"terminal: CreateFontW(JetBrains Mono) failed");
     }
@@ -123,6 +127,66 @@ void TerminalView::AppendText(const std::wstring& text)
     ::SendMessageW(edit_, EM_SETSEL, len, len);
     ::SendMessageW(edit_, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(text.c_str()));
     ::SendMessageW(edit_, EM_SCROLLCARET, 0, 0);
+
+    {
+        std::lock_guard<std::mutex> lock(transcriptMu_);
+        transcript_ += text;
+        if (transcript_.size() > 4u * 1024u * 1024u) {
+            transcript_.erase(0, 1024u * 1024u);
+        }
+    }
+}
+
+bool TerminalView::Contains(const wchar_t* needle) const
+{
+    if (needle == nullptr) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(transcriptMu_);
+    return transcript_.find(needle) != std::wstring::npos;
+}
+
+bool TerminalView::ContainsLine(const wchar_t* line) const
+{
+    if (line == nullptr) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(transcriptMu_);
+    std::size_t pos = 0;
+    while (pos <= transcript_.size()) {
+        std::size_t end = transcript_.find(L'\n', pos);
+        std::wstring current = transcript_.substr(pos, end == std::wstring::npos ? std::wstring::npos : end - pos);
+        if (!current.empty() && current.back() == L'\r') {
+            current.pop_back();
+        }
+        if (current == line) {
+            return true;
+        }
+        if (end == std::wstring::npos) {
+            break;
+        }
+        pos = end + 1;
+    }
+    return false;
+}
+
+// Selftest/диагностика передают широкую строку; конвертируем в UTF-8
+// (именно этот код pty и ждёт).
+bool TerminalView::SendText(const std::wstring& text)
+{
+    if (edit_ == nullptr || !pty_.IsRunning()) {
+        return false;
+    }
+    const int n = ::WideCharToMultiByte(
+        CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) {
+        return false;
+    }
+    std::string utf8(static_cast<std::size_t>(n), '\0');
+    ::WideCharToMultiByte(
+        CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), utf8.data(), n, nullptr, nullptr);
+    pty_.Write(utf8);
+    return true;
 }
 
 void TerminalView::AppendDiagnostic(const wchar_t* text)
@@ -152,19 +216,51 @@ void TerminalView::AppendOutput(const char* data, std::size_t size)
 
 void TerminalView::DrainOutput()
 {
-    std::string chunk;
+    // Конвертируем только полные последовательности UTF-8; неполный хвост
+    // (pipe мог разрезать кодюинт) остаётся в pending_ до следующего куска.
+    std::string complete;
     {
         std::lock_guard<std::mutex> lock(mu_);
-        chunk.swap(pending_);
+        std::size_t completeLen = 0;
+        while (completeLen < pending_.size()) {
+            const unsigned char c = static_cast<unsigned char>(pending_[completeLen]);
+            if (c < 0x80) {
+                ++completeLen;
+                continue;
+            }
+            int extra = (c >= 0xF0) ? 3 : (c >= 0xE0) ? 2 : (c >= 0xC0) ? 1 : -1;
+            if (extra < 0) {
+                // Одиночный continuation-байт в неверной позиции: выбрасываем.
+                pending_.erase(completeLen, 1);
+                continue;
+            }
+            if (completeLen + extra >= pending_.size()) {
+                break; // ждём остаток кодюинта
+            }
+            bool valid = true;
+            for (int i = 1; i <= extra; ++i) {
+                if ((static_cast<unsigned char>(pending_[completeLen + i]) & 0xC0) != 0x80) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (!valid) {
+                pending_.erase(completeLen, 1);
+                continue;
+            }
+            completeLen += extra + 1;
+        }
+        complete.assign(pending_.begin(), pending_.begin() + completeLen);
+        pending_.erase(0, completeLen);
     }
-    if (chunk.empty() || edit_ == nullptr) return;
+    if (complete.empty() || edit_ == nullptr) return;
 
     // EDIT — Unicode-контроль, поэтому UTF-8 конвертируем в UTF-16.
-    const int wlen = ::MultiByteToWideChar(CP_UTF8, 0, chunk.data(),
-                                          static_cast<int>(chunk.size()), nullptr, 0);
+    const int wlen = ::MultiByteToWideChar(CP_UTF8, 0, complete.data(),
+                                          static_cast<int>(complete.size()), nullptr, 0);
     if (wlen <= 0) return;
     std::wstring wide(static_cast<std::size_t>(wlen), L'\0');
-    ::MultiByteToWideChar(CP_UTF8, 0, chunk.data(), static_cast<int>(chunk.size()),
+    ::MultiByteToWideChar(CP_UTF8, 0, complete.data(), static_cast<int>(complete.size()),
                           wide.data(), wlen);
 
     // Дописываем в конец EDIT и прокручиваем к новому каретке.

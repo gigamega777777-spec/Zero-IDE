@@ -25,6 +25,12 @@ public:
     void SetVisible(bool visible);
     bool IsVisible() const noexcept { return visible_; }
 
+    // Для selftest: есть ли вывод и содержит ли транскрипт подстроку.
+    bool HasOutput() const noexcept { return outputBytes_.load() > 0; }
+    bool Contains(const wchar_t* needle) const;
+    bool ContainsLine(const wchar_t* line) const;
+    bool SendText(const std::wstring& text);
+
     // Пересчёт размеров в символы и ResizePseudoConsole.
     void ResizeTerminal();
 
@@ -45,7 +51,9 @@ private:
     HWND edit_ = nullptr;
     PtySession pty_;
     std::mutex mu_;
-    std::string pending_;
+    std::string pending_; // неполный поток UTF-8 (ожидание хвостового кодюинта)
+    std::mutex transcriptMu_;
+    std::wstring transcript_; // для selftest/диагностики
     LRESULT oldProc_ = 0;
     HFONT font_ = nullptr;
     bool visible_ = false;

@@ -3,6 +3,7 @@
 #include "editor_view.h"
 
 #include "core/log.h"
+#include "core/fonts.h"
 #include "filesystem/file_io.h"
 
 using Giga::Diag::LogLine;
@@ -112,7 +113,9 @@ void EditorView::Configure()
     SciSend(scintilla_, SCI_STYLESETBACK, STYLE_DEFAULT, 0xFFFFFF); // белый фон
 
     ApplyFont();
-    LogLine(L"editor: JetBrains Mono 10 applied to all styles");
+    LogLine(Diag::FontFamilyAvailable(L"JetBrains Mono")
+                ? L"editor: JetBrains Mono 10 applied to all styles"
+                : L"editor: JetBrains Mono unavailable, Scintilla fallback");
 }
 
 void EditorView::ApplyFont()

@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <wchar.h>
+#include <cwchar>
 
 #include <cstdarg>
 #include <mutex>
@@ -16,7 +17,19 @@
 
 namespace Giga::Diag {
 
-inline constexpr wchar_t kBuildId[] = L"zeroide-2026-12-30.1";
+#if defined(__has_include)
+#if __has_include("build_id.h")
+#include "build_id.h"
+#else
+#define ZERO_IDE_BUILD_ID_HEADER_MISSING 1
+#endif
+#else
+#define ZERO_IDE_BUILD_ID_HEADER_MISSING 1
+#endif
+
+#ifdef ZERO_IDE_BUILD_ID_HEADER_MISSING
+inline constexpr wchar_t kBuildId[] = L"zeroide-dev";
+#endif
 
 namespace {
 
@@ -230,6 +243,58 @@ inline void LogChildren(HWND parent, const wchar_t* label)
 {
     LogLine(L"children(%s):", label);
     EnumChildWindows(parent, LogChildProc, 0);
+}
+
+struct TopLevelStats {
+    DWORD selfPid;
+    int zeroIdeMainWindows;
+};
+
+BOOL CALLBACK LogTopLevelProc(HWND hwnd, LPARAM lParam)
+{
+    auto* stats = reinterpret_cast<TopLevelStats*>(lParam);
+    wchar_t className[128] = {};
+    ::GetClassNameW(hwnd, className, sizeof(className) / sizeof(className[0]));
+
+    // Слушаем только главные окна Zero IDE: это и есть признак второго
+    // экземпляра/лишнего top-level окна. Другие окна (Explorer, оболочки)
+    // не засоряют журнал.
+    if (std::wcscmp(className, L"ZeroIDE.MainWindow") != 0) {
+        return TRUE;
+    }
+
+    wchar_t title[256] = {};
+    ::GetWindowTextW(hwnd, title, sizeof(title) / sizeof(title[0]));
+
+    DWORD pid = 0;
+    const DWORD tid = ::GetWindowThreadProcessId(hwnd, &pid);
+    RECT rc{};
+    ::GetWindowRect(hwnd, &rc);
+    const HWND owner = ::GetWindow(hwnd, GW_OWNER);
+    const bool visible = ::IsWindowVisible(hwnd) != 0;
+    ++stats->zeroIdeMainWindows;
+
+    LogLine(L"  top hwnd=%llu pid=%lu tid=%lu visible=%d owner=%llu class=%s title=%s rect=(%ld,%ld,%ld,%ld)",
+            static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(hwnd)),
+            static_cast<unsigned long>(pid),
+            static_cast<unsigned long>(tid),
+            visible ? 1 : 0,
+            static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(owner)),
+            className, title,
+            static_cast<long>(rc.left), static_cast<long>(rc.top),
+            static_cast<long>(rc.right), static_cast<long>(rc.bottom));
+    return TRUE;
+}
+
+// Ловит случай второго экземпляра/второго окна: в логе будет видно,
+// сколько top-level Zero IDE.MainWindow существует и кто ещё на экране.
+inline void LogTopLevelWindows(const wchar_t* label)
+{
+    LogLine(L"top(%s):", label);
+    TopLevelStats stats{::GetCurrentProcessId(), 0};
+    ::EnumWindows(LogTopLevelProc, reinterpret_cast<LPARAM>(&stats));
+    LogLine(L"top(%s): zero-ide-main-windows=%d self-pid=%lu",
+            label, stats.zeroIdeMainWindows, static_cast<unsigned long>(stats.selfPid));
 }
 
 } // namespace Giga::Diag

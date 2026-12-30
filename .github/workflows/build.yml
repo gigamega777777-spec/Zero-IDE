@@ -5,11 +5,14 @@ on:
     branches: ["kilo/coral-node-cir", "main"]
   pull_request:
     branches: ["kilo/coral-node-cir", "main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: windows-2022
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,45 +28,98 @@ jobs:
             throw "Neither ILexer.h nor Lexilla.h found in third_party/lexilla/include/"
           }
 
-      - name: Configure CMake (Release, x64)
+      - name: Clean build directory
+        run: Remove-Item build -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Configure CMake (Release, x64, unique build ID)
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release "-DZERO_BUILD_ID_SUFFIX=-ci${{ github.run_number }}"
 
       - name: Build Zero IDE
         run: |
           cmake --build build --config Release
 
-      - name: Show build directory contents
+      - name: Show build ID and build dir
         run: |
+          Get-Content build/build_info.txt
           Get-ChildItem -Path build -Recurse -Depth 3 | Select-Object Name, FullName, Length
 
-      - name: Find and verify executable
+      - name: Runtime smoke test (font embedded + ConPTY + input/output)
         run: |
           $exe = Get-ChildItem -Path build -Filter "ZeroIDE.exe" -Recurse | Select-Object -First 1
           if (-not $exe) {
             throw "ZeroIDE.exe was not found anywhere under build/!"
           }
-          $font = Join-Path (Split-Path $exe.FullName) "JetBrainsMono-Regular.ttf"
-          if (-not (Test-Path $font)) {
-            throw "Font not found next to exe: $font"
+          $selftestDir = "$env:RUNNER_TEMP\zeroide-selftest"
+          Remove-Item $selftestDir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $selftestDir | Out-Null
+          # Кладём только exe, без TTF: так проверяется именно встроенный шрифт.
+          Copy-Item $exe.FullName $selftestDir
+          $log = Join-Path $selftestDir "ZeroIDE.log"
+
+          $p = Start-Process -FilePath (Join-Path $selftestDir "ZeroIDE.exe") -ArgumentList '--selftest' -PassThru
+          $deadline = (Get-Date).AddSeconds(60)
+          while (-not $p.HasExited -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 250
           }
-          Write-Host "Found: $($exe.FullName)"
-          Write-Host "Font: $font"
-          Get-Item $exe.FullName, $font | Select-Object Name, Length
+          if (-not $p.HasExited) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            if (Test-Path $log) { Get-Content $log -Tail 300 }
+            throw "selftest timed out"
+          }
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path $log) { Get-Content $log -Tail 300 }
+            throw "selftest failed with exit code $($p.ExitCode)"
+          }
+          if (Test-Path $log) { Get-Content $log -Tail 120 }
 
       - name: Package Zero IDE
+        id: package
         run: |
           $exe = Get-ChildItem -Path build -Filter "ZeroIDE.exe" -Recurse | Select-Object -First 1
-          $stage = "$env:RUNNER_TEMP\ZeroIDE"
+          $info = Get-Content "build/build_info.txt" -Raw
+          if ($info -notmatch "(?m)^build_id=(.+)$") {
+            throw "build_id not found in build/build_info.txt"
+          }
+          $buildId = $Matches[1].Trim()
+          $stage = "$env:RUNNER_TEMP\ZeroIDE-$buildId"
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item $exe.FullName $stage
           Copy-Item (Join-Path (Split-Path $exe.FullName) "JetBrainsMono-Regular.ttf") $stage
-          Compress-Archive -Path "$stage\*" -DestinationPath "ZeroIDE-windows-x64.zip"
-          Get-Item "ZeroIDE-windows-x64.zip" | Select-Object Name, Length
+          Copy-Item "build/build_info.txt" $stage
+          Copy-Item "resources/fonts/OFL.txt" $stage
+          $readme = @(
+            "Zero IDE $buildId",
+            "",
+            "Файлы:",
+            "  ZeroIDE.exe — приложение (шрифт JetBrains Mono встроен в exe)",
+            "  JetBrainsMono-Regular.ttf — опционально, можно поставить/положить рядом",
+            "  OFL.txt — лицензия JetBrains Mono (SIL OFL 1.1)",
+            "  BUILD_INFO.txt — ID сборки, коммит, дата",
+            "  README_TEST.txt — эта инструкция",
+            "",
+            "Запуск: распакуйте всю папку и запустите ZeroIDE.exe.",
+            "Журнал: ZeroIDE.log рядом с exe (или %TEMP%\ZeroIDE.log).",
+            "Проверка: Help > Open log (Ctrl+Shift+L); в логе сверьте build_id.",
+            ""
+          )
+          Set-Content -Path "$stage\README_TEST.txt" -Value $readme -Encoding UTF8
+
+          $zip = "ZeroIDE-windows-x64-$buildId.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "$hash  $zip" | Set-Content -Path "$zip.sha256" -Encoding ASCII
+
+          Write-Host "Build ID: $buildId"
+          Write-Host "Artifact: $zip"
+          "build_id=$buildId" >> $env:GITHUB_OUTPUT
 
       - name: Upload Zero IDE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ZeroIDE-Windows-x64
-          path: ZeroIDE-windows-x64.zip
+          name: ZeroIDE-Windows-x64-${{ steps.package.outputs.build_id }}
+          path: |
+            ZeroIDE-windows-x64-*.zip
+            ZeroIDE-windows-x64-*.zip.sha256
           if-no-files-found: error
+          retention-days: 90

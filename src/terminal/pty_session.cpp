@@ -6,6 +6,7 @@
 using Giga::Diag::LogLine;
 
 #include <cstdlib>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -55,6 +56,64 @@ void ClosePipeHandle(HANDLE& h)
     }
 }
 
+struct OsVersionInfo {
+    DWORD dwOSVersionInfoSize = 0;
+    DWORD dwMajorVersion = 0;
+    DWORD dwMinorVersion = 0;
+    DWORD dwBuildNumber = 0;
+    DWORD dwPlatformId = 0;
+    wchar_t szCSDVersion[128] = {};
+};
+
+using RtlGetVersionFn = HRESULT (WINAPI*)(OSVERSIONINFOW*);
+
+void LogOsInfoOnce()
+{
+    static bool logged = false;
+    if (logged) {
+        return;
+    }
+    logged = true;
+
+    HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
+    if (ntdll != nullptr) {
+        const auto fn = reinterpret_cast<RtlGetVersionFn>(
+            ::GetProcAddress(ntdll, "RtlGetVersion"));
+        OsVersionInfo vi{};
+        vi.dwOSVersionInfoSize = sizeof(vi);
+        if (fn != nullptr && fn(reinterpret_cast<OSVERSIONINFOW*>(&vi)) == S_OK) {
+            LogLine(L"os: version=%lu.%lu build=%lu platform=%lu csd=%s",
+                    static_cast<unsigned long>(vi.dwMajorVersion),
+                    static_cast<unsigned long>(vi.dwMinorVersion),
+                    static_cast<unsigned long>(vi.dwBuildNumber),
+                    static_cast<unsigned long>(vi.dwPlatformId),
+                    vi.szCSDVersion);
+            return;
+        }
+    }
+
+    OSVERSIONINFOEXW vi = {};
+    vi.dwOSVersionInfoSize = sizeof(vi);
+    if (::GetVersionExW(reinterpret_cast<OSVERSIONINFOW*>(&vi))) {
+        LogLine(L"os: version=%lu.%lu build=%lu (GetVersionEx)",
+                static_cast<unsigned long>(vi.dwMajorVersion),
+                static_cast<unsigned long>(vi.dwMinorVersion),
+                static_cast<unsigned long>(vi.dwBuildNumber));
+    }
+}
+
+void LogPipeHandle(const wchar_t* name, HANDLE handle)
+{
+    if (handle == nullptr) {
+        LogLine(L"pty: %s=null", name);
+        return;
+    }
+    LogLine(L"pty: %s=%llu type=%lu",
+            name,
+            static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(handle)),
+            static_cast<unsigned long>(::GetFileType(handle)));
+}
+
 } // namespace
 
 DWORD WINAPI PtySession::ReaderThread(void* param)
@@ -62,7 +121,6 @@ DWORD WINAPI PtySession::ReaderThread(void* param)
     auto* self = static_cast<PtySession*>(param);
 
     std::vector<char> buf(8192);
-    std::string pending; // непреобразованные байты UTF-16LE (0..3)
     int logged = 0;
 
     while (self->running_.load()) {
@@ -70,64 +128,21 @@ DWORD WINAPI PtySession::ReaderThread(void* param)
         if (!::ReadFile(self->hOutR_, buf.data(), static_cast<DWORD>(buf.size()), &read, nullptr) || read == 0) {
             break;
         }
-        pending.append(buf.data(), read);
 
-        // Конвертируем UTF-16LE (поток псевдоконсоли) в UTF-8,
-        // обрабатывая суррогатные пары и неполный хвостовой кодюинт.
-        std::vector<wchar_t> units;
-        units.reserve(read / 2 + 1);
-        std::size_t i = 0;
-        while (i + 1 < pending.size()) {
-            wchar_t wc = static_cast<wchar_t>(
-                static_cast<unsigned short>(static_cast<unsigned char>(pending[i])) |
-                (static_cast<wchar_t>(static_cast<unsigned short>(static_cast<unsigned char>(pending[i + 1]))) << 8));
-            i += 2;
-
-            if (wc >= 0xD800 && wc <= 0xDBFF) {
-                if (i + 1 < pending.size()) {
-                    wchar_t lo = static_cast<wchar_t>(
-                        static_cast<unsigned short>(static_cast<unsigned char>(pending[i])) |
-                        (static_cast<wchar_t>(static_cast<unsigned short>(static_cast<unsigned char>(pending[i + 1]))) << 8));
-                    i += 2;
-                    if (lo >= 0xDC00 && lo <= 0xDFFF) {
-                        wc = static_cast<wchar_t>(0x10000 + ((wc - 0xD800) << 10) + (lo - 0xDC00));
-                    } else {
-                        units.push_back(wc);
-                        units.push_back(lo);
-                        continue;
-                    }
-                } else {
-                    // High surrogate в конце потока — ждём продолжение.
-                    i -= 2;
-                    break;
-                }
-            }
-            units.push_back(wc);
-        }
-        pending.erase(0, i);
-        if (units.empty()) {
-            continue;
-        }
-
-        std::string utf8(units.size() * 4 + 4, '\0');
-        const int need = ::WideCharToMultiByte(CP_UTF8, 0, units.data(), static_cast<int>(units.size()),
-                                              utf8.data(), static_cast<int>(utf8.size()), nullptr, nullptr);
-        if (need <= 0) {
-            continue;
-        }
-        utf8.resize(static_cast<std::size_t>(need));
-
+        // Поток ConPTY — UTF-8 (plain text + VT sequences). Передаём байты
+        // как есть: TerminalView докачает неполные кодюинты между кусками.
         if (logged < 50) {
             ++logged;
+            const std::string preview(buf.data(), read);
             if (logged <= 3) {
-                LogLine(L"pty: read %lu bytes preview=%s", read, PreviewUtf8(utf8, 200).c_str());
+                LogLine(L"pty: read %lu bytes preview=%s", read, PreviewUtf8(preview, 200).c_str());
             } else {
                 LogLine(L"pty: read %lu bytes", read);
             }
         }
 
         if (self->onOutput_) {
-            self->onOutput_(utf8.data(), utf8.size());
+            self->onOutput_(buf.data(), read);
         }
     }
 
@@ -145,31 +160,69 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
 {
     Stop();
     onOutput_ = std::move(onOutput);
+    LogOsInfoOnce();
 
+    COORD size{120, 30};
+    HPCON pc = nullptr;
     HANDLE inR = nullptr, inW = nullptr;
     HANDLE outR = nullptr, outW = nullptr;
-    if (!::CreatePipe(&inR, &inW, nullptr, 0)) {
-        LogLine(L"pty: CreatePipe(input) failed: %lu", ::GetLastError());
-        return false;
-    }
-    if (!::CreatePipe(&outR, &outW, nullptr, 0)) {
-        LogLine(L"pty: CreatePipe(output) failed: %lu", ::GetLastError());
-        ::CloseHandle(inR);
-        ::CloseHandle(inW);
-        return false;
-    }
+    bool created = false;
+    HRESULT lastHr = E_FAIL;
+    DWORD lastWin32 = 0;
 
-    // Концы пайлов:
-    //   вход:  inR — чтение (псевдоконсоль), inW — запись (приложение);
-    //   выход: outR — чтение (приложение), outW — запись (псевдоконсоль).
-    // CreatePseudoConsole получает конец ЧТЕНИЯ входа и конец ЗАПИСИ выхода.
-    COORD size{120, 30};
-    if (!::CreatePseudoConsole(size, inR, outW, 0, &pc_)) {
-        LogLine(L"pty: CreatePseudoConsole failed: %lu", ::GetLastError());
+    // Одна повторная попытка: снимаем возможные гонки/дефицит ресурсов.
+    for (int attempt = 1; attempt <= 2 && !created; ++attempt) {
+        inR = inW = outR = outW = nullptr;
+        pc = nullptr;
+
+        if (!::CreatePipe(&inR, &inW, nullptr, 0)) {
+            LogLine(L"pty: CreatePipe(input) attempt %d failed: %lu", attempt, ::GetLastError());
+            continue;
+        }
+        if (!::CreatePipe(&outR, &outW, nullptr, 0)) {
+            LogLine(L"pty: CreatePipe(output) attempt %d failed: %lu", attempt, ::GetLastError());
+            ::CloseHandle(inR);
+            ::CloseHandle(inW);
+            inR = inW = nullptr;
+            continue;
+        }
+
+        LogPipeHandle(L"inR (pseudo input)", inR);
+        LogPipeHandle(L"inW (app input)", inW);
+        LogPipeHandle(L"outR (app output)", outR);
+        LogPipeHandle(L"outW (pseudo output)", outW);
+
+        // Концы пайлов:
+        //   вход:  inR — чтение (псевдоконсоль), inW — запись (приложение);
+        //   выход: outR — чтение (приложение), outW — запись (псевдоконсоль).
+        // CreatePseudoConsole получает конец ЧТЕНИЯ входа и конец ЗАПИСИ выхода.
+        const HRESULT hr = ::CreatePseudoConsole(size, inR, outW, 0, &pc);
+        if (SUCCEEDED(hr) && pc != nullptr) {
+            created = true;
+            LogLine(L"pty: CreatePseudoConsole ok hr=0x%08X attempt=%d size=%ux%u",
+                    static_cast<unsigned int>(hr), attempt,
+                    static_cast<unsigned>(size.X), static_cast<unsigned>(size.Y));
+            break;
+        }
+
+        lastHr = hr;
+        lastWin32 = ::GetLastError();
+        LogLine(L"pty: CreatePseudoConsole attempt %d failed hr=0x%08X win32=%lu size=%ux%u",
+                attempt, static_cast<unsigned int>(hr),
+                static_cast<unsigned long>(lastWin32),
+                static_cast<unsigned>(size.X), static_cast<unsigned>(size.Y));
+
         ::CloseHandle(inR);
         ::CloseHandle(inW);
         ::CloseHandle(outR);
         ::CloseHandle(outW);
+        inR = inW = outR = outW = nullptr;
+        pc = nullptr;
+    }
+
+    if (!created) {
+        LogLine(L"pty: giving up after CreatePseudoConsole attempts (last hr=0x%08X win32=%lu)",
+                static_cast<unsigned int>(lastHr), static_cast<unsigned long>(lastWin32));
         return false;
     }
 
@@ -177,10 +230,11 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     hOutW_ = outW;
     hInW_ = inW;
     hOutR_ = outR;
+    pc_ = pc;
 
-    // Оставляем дефолтное поведение CreatePipe/CreateProcess (как в
-    // официальном примере ConPTY): не отключаем наследование хэндлов,
-    // чтобы не менять поведение псевдоконсоли.
+    // Оставляем дефолтное поведение CreatePipe: хэндлы пайлов не
+    // наследуются дочерним процессом (bInheritHandles=FALSE); связь с
+    // псевдоконсолью идёт через PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE.
 
     STARTUPINFOEXW si = {};
     // При EXTENDED_STARTUPINFO_PRESENT cb — размер STARTUPINFOEX.
@@ -223,7 +277,7 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
 
     PROCESS_INFORMATION pi = {};
     const BOOL created = ::CreateProcessW(
-        exe.c_str(), cmdBuf.data(), nullptr, nullptr, TRUE,
+        exe.c_str(), cmdBuf.data(), nullptr, nullptr, FALSE,
         EXTENDED_STARTUPINFO_PRESENT, nullptr,
         cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi);
 
@@ -239,9 +293,23 @@ bool PtySession::Start(const std::wstring& exe, const std::wstring& cmdLine,
     proc_ = pi.hProcess;
     ::CloseHandle(pi.hThread);
 
+    // ConPTY: хэндлы, переданные в CreatePseudoConsole, после успешного
+    // CreateProcess закрываются в хосте. Закрываем и копии здесь — иначе
+    // выходной pipe останется открыт (наша копия outW) и ReadFile не
+    // получит EOF, когда дочерний процесс завершится.
+    if (hInR_ != nullptr) {
+        ::CloseHandle(hInR_);
+        hInR_ = nullptr;
+    }
+    if (hOutW_ != nullptr) {
+        ::CloseHandle(hOutW_);
+        hOutW_ = nullptr;
+    }
+
     running_.store(true);
     reader_ = std::thread([this]() { ReaderThread(this); });
-    LogLine(L"pty: started pid=%llu", static_cast<unsigned long long>(pi.dwProcessId));
+    LogLine(L"pty: started pid=%llu (pc-side pipe ends closed)",
+            static_cast<unsigned long long>(pi.dwProcessId));
     return true;
 }
 
@@ -258,15 +326,12 @@ void PtySession::Write(const std::string& data)
                 PreviewUtf8(data, 80).c_str());
     }
 
-    // В псевдоконсоль ввод передаётся в UTF-16LE.
-    const int wlen = ::MultiByteToWideChar(CP_UTF8, 0, data.data(), static_cast<int>(data.size()), nullptr, 0);
-    if (wlen <= 0) return;
-    std::wstring wide(static_cast<std::size_t>(wlen), L'\0');
-    ::MultiByteToWideChar(CP_UTF8, 0, data.data(), static_cast<int>(data.size()), wide.data(), wlen);
-
+    // Ввод в псевдоконсоль — UTF-8 (text/VT), как и выход.
     DWORD written = 0;
-    if (!::WriteFile(hInW_, wide.data(), static_cast<DWORD>(wide.size() * sizeof(wchar_t)), &written, nullptr)) {
-        LogLine(L"pty: WriteFile failed: %lu", ::GetLastError());
+    if (!::WriteFile(hInW_, data.data(), static_cast<DWORD>(data.size()), &written, nullptr)) {
+        LogLine(L"pty: WriteFile failed: %lu (sent %lu of %lu)",
+                ::GetLastError(), static_cast<unsigned long>(written),
+                static_cast<unsigned long>(data.size()));
     }
 }
 

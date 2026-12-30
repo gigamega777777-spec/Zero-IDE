@@ -16,8 +16,10 @@
 #include <string>
 #include <memory>
 #include <filesystem>
+#include <vector>
 
 #include "core/log.h"
+#include "core/fonts.h"
 
 namespace Giga {
 
@@ -28,9 +30,58 @@ const wchar_t kMainWindowClass[] = L"ZeroIDE.MainWindow";
 // Идентификатор пользовательских данных окна, в котором храним указатель на Application.
 constexpr intptr_t kGwlpUserDataApp = 0;
 
-// Регистрирует JetBrains Mono, положенный рядом с exe (CI кладёт его туда же).
-void LoadBundledFont()
+// Регистрирует JetBrains Mono: сначала встроенный в exe ресурс (TTF в RCDATA),
+// затем — файл рядом с exe (фолбэк для локальной сборки). Регистрация из памяти
+// через AddFontMemResourceEx не требует установки шрифта в систему.
+bool LoadFontResource(HINSTANCE instance, std::vector<unsigned char>& data)
 {
+    const HGLOBAL resource = ::FindResourceW(
+        instance, MAKEINT_RESOURCEW(IDR_FONT_JETBRAINSMONO), MAKEINTRESOURCEW(RT_RCDATA));
+    if (resource == nullptr) {
+        return false;
+    }
+    const DWORD size = ::SizeofResource(instance, resource);
+    if (size == 0) {
+        ::FreeResource(resource);
+        return false;
+    }
+    const HGLOBAL dataHandle = ::LoadResource(instance, resource);
+    if (dataHandle == nullptr) {
+        ::FreeResource(resource);
+        return false;
+    }
+    const void* ptr = ::LockResource(dataHandle);
+    if (ptr == nullptr) {
+        ::FreeResource(resource);
+        return false;
+    }
+    data.assign(static_cast<const unsigned char*>(ptr),
+                static_cast<const unsigned char*>(ptr) + size);
+    ::FreeResource(resource);
+    return true;
+}
+
+void LoadEditorFont(HINSTANCE instance, HANDLE& fontMem, std::vector<unsigned char>& fontData)
+{
+    std::vector<unsigned char> data;
+    if (LoadFontResource(instance, data)) {
+        HANDLE font = nullptr;
+        if (Diag::RegisterFontMemory(data.data(), data.size(), &font)) {
+            fontMem = font;
+            fontData = std::move(data);
+            if (Diag::FontFamilyAvailable(L"JetBrains Mono")) {
+                Diag::LogLine(L"font: embedded JetBrains Mono registered");
+            } else {
+                Diag::LogLine(L"font: embedded JetBrains Mono registered (family not enumerated)");
+            }
+            return;
+        }
+        Diag::LogLine(L"font: AddFontMemResourceEx failed: %lu", ::GetLastError());
+    } else {
+        Diag::LogLine(L"font: embedded font resource not found");
+    }
+
+    // Фолбэк: TTF рядом с exe (полезно для локальной сборки/отладки).
     wchar_t exePath[MAX_PATH] = {};
     const DWORD n = ::GetModuleFileNameW(nullptr, exePath, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) {
@@ -48,7 +99,7 @@ void LoadBundledFont()
         Diag::LogLine(L"font: AddFontResourceEx failed: %lu", ::GetLastError());
         return;
     }
-    Diag::LogLine(L"font: registered %s", fontPath.c_str());
+    Diag::LogLine(L"font: registered beside exe: %s", fontPath.c_str());
 }
 
 } // namespace
@@ -57,6 +108,31 @@ Application::Application(HINSTANCE instance, int cmdShow)
     : instance_(instance)
     , cmdShow_(cmdShow)
 {
+}
+
+bool Application::FontAvailable() const
+{
+    return Diag::FontFamilyAvailable(L"JetBrains Mono");
+}
+
+bool Application::TerminalHasOutput() const
+{
+    return terminal_ != nullptr && terminal_->HasOutput();
+}
+
+bool Application::TerminalContains(const wchar_t* needle) const
+{
+    return terminal_ != nullptr && terminal_->Contains(needle);
+}
+
+bool Application::TerminalContainsLine(const wchar_t* line) const
+{
+    return terminal_ != nullptr && terminal_->ContainsLine(line);
+}
+
+bool Application::SendTerminalText(const std::wstring& text)
+{
+    return terminal_ != nullptr && terminal_->SendText(text);
 }
 
 Application::~Application()
@@ -71,6 +147,11 @@ Application::~Application()
         ::DestroyWindow(mainWnd_);
         mainWnd_ = nullptr;
     }
+    if (fontMem_ != nullptr) {
+        Diag::UnregisterFontMemory(fontMem_);
+        fontMem_ = nullptr;
+    }
+    fontData_.clear();
     if (accelTable_ != nullptr) {
         ::DestroyAcceleratorTable(accelTable_);
         accelTable_ = nullptr;
@@ -81,7 +162,7 @@ bool Application::Initialize()
 {
     Diag::LogInit();
     Diag::LogLine(L"app: init start build=%s", Diag::kBuildId);
-    LoadBundledFont();
+    LoadEditorFont(instance_, fontMem_, fontData_);
 
     // 0. Инициализируем Common Controls (требуется для STATUSCLASSNAME / строка состояния).
     INITCOMMONCONTROLSEX icc = {};
@@ -142,6 +223,7 @@ bool Application::Initialize()
 
     Diag::LogLine(L"app: initialized");
     LogLayoutState(L"init");
+    Diag::LogTopLevelWindows(L"init");
 
     return true;
 }
@@ -481,9 +563,10 @@ void Application::UpdateStatusBar()
     int col = static_cast<int>(::SendMessageW(editor_->Handle(), SCI_GETCOLUMN,
                                                ::SendMessageW(editor_->Handle(), SCI_GETCURRENTPOS, 0, 0), 0)) + 1;
 
-    ::StringCchPrintfW(text, 256, L"Строка %d, Столбец %d   |   %s",
+    ::StringCchPrintfW(text, 256, L"Строка %d, Столбец %d   |   %s   |   build %s",
                        line, col,
-                       editor_->IsModified() ? L"изменён" : L"сохранён");
+                       editor_->IsModified() ? L"изменён" : L"сохранён",
+                       Diag::kBuildId);
 
     ::SendMessageW(statusBar_, SB_SETTEXT, 0, reinterpret_cast<LPARAM>(text));
 }
@@ -591,6 +674,7 @@ void Application::ToggleExplorer()
     }
     Layout();
     LogLayoutState(L"explorer");
+    Diag::LogTopLevelWindows(L"explorer");
     ::RedrawWindow(mainWnd_, nullptr, nullptr,
                    RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
@@ -606,6 +690,7 @@ void Application::ToggleTerminal()
     }
     Layout();
     LogLayoutState(L"terminal");
+    Diag::LogTopLevelWindows(L"terminal");
     ::RedrawWindow(mainWnd_, nullptr, nullptr,
                    RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
