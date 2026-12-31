@@ -25,21 +25,27 @@ int ItemData(HWND tree, HTREEITEM item)
 }
 
 // Вставка элемента в дерево. Возвращает HTREEITEM или nullptr.
+// TVM_INSERTITEM ожидает TV_INSERTSTRUCT в lParam, а не TVITEM (частая
+// ошибка, из-за которой дерево остаётся пустым при «валидных» параметрах).
 // Если индекс иконки невалиден (например, список иконок пуст), повторяем
-// вставку без иконки: пустой список иконок не должен ломать построение дерева.
+// вставку без иконки: пустой список иконок не должен ломать дерево.
 HTREEITEM InsertItem(HWND tree, HTREEITEM parent, const std::wstring& text, int lParam, int image)
 {
-    TVITEMW tvi = {};
-    tvi.mask = TVIF_TEXT | TVIF_PARAM | TVIF_IMAGE;
-    tvi.pszText = const_cast<wchar_t*>(text.c_str());
-    tvi.cchTextMax = static_cast<int>(std::wcslen(text.c_str()));
-    tvi.lParam = static_cast<LPARAM>(lParam);
+    TV_INSERTSTRUCTW isa = {};
+    isa.hParent = parent;
+    isa.hInsertAfter = TVI_LAST;
 
     auto send = [&](int img) {
+        TVITEMW tvi = {};
+        tvi.mask = TVIF_TEXT | TVIF_PARAM | TVIF_IMAGE;
+        tvi.pszText = const_cast<wchar_t*>(text.c_str());
+        tvi.cchTextMax = static_cast<int>(std::wcslen(text.c_str()));
         tvi.iImage = img;
+        tvi.lParam = static_cast<LPARAM>(lParam);
+        isa.item = tvi;
         return reinterpret_cast<HTREEITEM>(
             ::SendMessageW(tree, TVM_INSERTITEM, reinterpret_cast<WPARAM>(parent),
-                           reinterpret_cast<LPARAM>(&tvi)));
+                           reinterpret_cast<LPARAM>(&isa)));
     };
 
     HTREEITEM item = send(image);

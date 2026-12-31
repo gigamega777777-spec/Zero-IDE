@@ -654,7 +654,9 @@ void TerminalView::RenderToEdit()
     }
     // EDIT — Unicode-контроль; screen_ уже в UTF-16. Полная замена текста
     // держит курсор в конце и не оставляет ANSI-escape-мусора на экране.
-    // Непарные суррогаты EDIT может не принять — заменяем их на U+FFFD.
+    // SetWindowTextW надёжнее EM_REPLACESEL: последний может не сработать,
+    // если выделение выходит за текущие границы текста (проверено в CI-логе:
+    // repl=0, после того как SetWindowTextW устанавливал текст без проблем).
     std::wstring editText = text;
     for (std::size_t i = 0; i < editText.size();) {
         const wchar_t c = editText[i];
@@ -674,28 +676,23 @@ void TerminalView::RenderToEdit()
         }
     }
 
-    const int before = TextLength();
+    ::SetWindowTextW(edit_, editText.c_str());
     ::SendMessageW(edit_, EM_SETSEL, static_cast<WPARAM>(editText.size()),
                   static_cast<LPARAM>(editText.size()));
-    const LRESULT replaced = ::SendMessageW(
-        edit_, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(editText.c_str()));
     int after = TextLength();
-    const DWORD style = ::GetWindowLongPtrW(edit_, GWL_STYLE);
-    static int logged = 0;
-    if (logged < 20 || after != static_cast<int>(editText.size())) {
-        ++logged;
-        LogLine(L"terminal: render chars=%llu before=%d repl=%ld after=%d style=0x%08lx",
-                static_cast<unsigned long long>(editText.size()), before,
-                static_cast<long>(replaced), after, style);
-    }
     if (after != static_cast<int>(editText.size())) {
-        // Резервный путь: SetWindowText не зависит от выделения/EM_REPLACESEL.
-        ::SetWindowTextW(edit_, editText.c_str());
-        ::SendMessageW(edit_, EM_SETSEL, static_cast<WPARAM>(editText.size()),
-                      static_cast<LPARAM>(editText.size()));
+        // Резервный путь: замена через явное выделение 0..N.
+        ::SendMessageW(edit_, EM_SETSEL, 0, static_cast<LPARAM>(editText.size()));
+        ::SendMessageW(edit_, EM_REPLACESEL, FALSE,
+                      reinterpret_cast<LPARAM>(editText.c_str()));
         after = TextLength();
-        LogLine(L"terminal: render fallback after=%d want=%d", after,
-                static_cast<int>(editText.size()));
+    }
+    static int logged = 0;
+    if (after != static_cast<int>(editText.size()) && logged < 20) {
+        ++logged;
+        LogLine(L"terminal: render FAILED chars=%llu after=%d style=0x%08lx",
+                static_cast<unsigned long long>(editText.size()), after,
+                ::GetWindowLongPtrW(edit_, GWL_STYLE));
     }
     ::SendMessageW(edit_, EM_SCROLLCARET, 0, 0);
 }
