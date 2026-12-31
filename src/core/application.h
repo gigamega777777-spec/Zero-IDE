@@ -47,6 +47,10 @@ public:
     void TerminalTailSanitized(wchar_t* buf, int cch) const;
     bool SendTerminalText(const std::wstring& text);
 
+    // Диагностический смоук GUI (--gui-smoke): проверяет однократность,
+    // layout, фокус и ввод терминала без ручного запуска.
+    bool RunGuiSmoke();
+
 private:
     HINSTANCE instance_;
     int cmdShow_;
@@ -98,10 +102,6 @@ private:
     void ToggleTerminal();
     void LogLayoutState(const wchar_t* reason);
     bool OpenInEditor(const std::filesystem::path& path);
-
-    // Диагностический смоук GUI (--gui-smoke): проверяет однократность,
-    // layout, фокус и ввод терминала без ручного запуска.
-    bool RunGuiSmoke();
 };
 
 } // namespace Giga

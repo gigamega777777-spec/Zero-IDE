@@ -281,21 +281,21 @@ void VtScreen::ApplyCsi(bool privateMode, const std::vector<int>& params, wchar_
         curRow_ = Clamp(curRow_ - Arg(params, 0, 1), 0, rows_ - 1);
         curCol_ = 0;
         break;
-    case G:
+    case L'G':
         curCol_ = Clamp(Arg(params, 0, 1) - 1, 0, cols_ - 1);
         break;
     case L'd':
         curRow_ = Clamp(Arg(params, 0, 1) - 1, 0, rows_ - 1);
         break;
-    case H:
+    case L'H':
     case L'f':
         curRow_ = Clamp(Arg(params, 0, 1) - 1, 0, rows_ - 1);
         curCol_ = Clamp(Arg(params, 1, 1) - 1, 0, cols_ - 1);
         break;
-    case J:
+    case L'J':
         EraseDisplay(Arg(params, 0, 0));
         break;
-    case K:
+    case L'K':
         EraseLine(Arg(params, 0, 0));
         break;
     case L'm':

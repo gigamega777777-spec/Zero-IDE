@@ -35,6 +35,7 @@ private:
     void Init();
     void CreateImageList();
     void PopulateChildren(HTREEITEM parentItem, const std::filesystem::path& dir);
+    HTREEITEM FindDirectFile(HTREEITEM parent);
     bool HandleDoubleClick(NMHDR* nm);
     void OpenItem(HTREEITEM item);
 
@@ -53,6 +54,7 @@ private:
 
     int folderImage_ = 0;
     int fileImage_ = 1;
+    HTREEITEM rootItem_ = nullptr;
     HTREEITEM firstFile_ = nullptr;
 };
 

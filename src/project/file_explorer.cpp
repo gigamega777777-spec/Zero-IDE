@@ -78,8 +78,10 @@ bool FileExplorer::SetRoot(const std::filesystem::path& root)
         root_.filename().empty() ? root_.wstring() : root_.filename().wstring(),
         kRootIndex, folderImage_);
     if (rootItem == nullptr) return false;
+    rootItem_ = rootItem;
     PopulateChildren(rootItem, root_);
     TreeView_Expand(tree_, rootItem, TVE_EXPAND);
+    firstFile_ = FindDirectFile(rootItem_);
     Diag::LogLine(L"explorer: root=%s items=%d", root_.c_str(), ItemCount());
     return true;
 }
@@ -175,30 +177,44 @@ bool FileExplorer::HandleDoubleClick(NMHDR* nm)
 {
     if (nm->code != NM_DBLCLK) return false;
 
-    // В NM_DBLCLK уже есть выделенный элемент (NMITEMACTIVATE::itemNew);
-    // повторный hit-test по позиции курсора не нужен и ломается при
-    // синтетическом уведомлении/сдвиге курсора.
-    HTREEITEM item = nullptr;
-    auto* activate = reinterpret_cast<NMITEMACTIVATE*>(nm);
-    if (activate != nullptr) {
-        item = activate->itemNew;
-    }
-    if (item == nullptr) {
-        POINT pt = {};
-        ::GetCursorPos(&pt);
-        ::ScreenToClient(tree_, &pt);
-        TVHITTESTINFO hti = {};
-        hti.pt = pt;
-        TreeView_HitTest(tree_, &hti);
-        item = hti.hItem;
-    }
-    if (item == nullptr) return false;
+    // Намеренно используем hit-test по позиции курсора: NMITEMACTIVATE не
+    // содержит HTREEITEM в переносимом виде, а дерево само знает, под каким
+    // курсором был двойной клик. Подкласс теперь получает WM_NOTIFY
+    // (userdata выставлен после создания), поэтому это сообщение доходит сюда.
+    POINT pt = {};
+    ::GetCursorPos(&pt);
+    ::ScreenToClient(tree_, &pt);
 
-    const int idx = ItemData(tree_, item);
+    TVHITTESTINFO hti = {};
+    hti.pt = pt;
+    TreeView_HitTest(tree_, &hti);
+    if (hti.hItem == nullptr) return false;
+
+    const int idx = ItemData(tree_, hti.hItem);
     if (idx < 0 || idx >= static_cast<int>(items_.size())) return false;
 
-    OpenItem(item);
+    std::error_code ec;
+    if (std::filesystem::is_directory(items_[idx], ec)) {
+        return false; // папку раскрывает/сворачивает само дерево
+    }
+    OpenItem(hti.hItem);
     return true;
+}
+
+HTREEITEM FileExplorer::FindDirectFile(HTREEITEM parent)
+{
+    if (tree_ == nullptr) return nullptr;
+    std::error_code ec;
+    for (HTREEITEM item = ::TreeView_GetChild(tree_, parent);
+         item != nullptr;
+         item = ::TreeView_GetNextItem(tree_, item, TVGN_NEXT)) {
+        const int idx = ItemData(tree_, item);
+        if (idx >= 0 && idx < static_cast<int>(items_.size()) &&
+            !std::filesystem::is_directory(items_[idx], ec)) {
+            return item;
+        }
+    }
+    return nullptr;
 }
 
 int FileExplorer::ItemCount() const
@@ -260,8 +276,6 @@ void FileExplorer::PopulateChildren(HTREEITEM parentItem, const std::filesystem:
         }
         if (isDir) {
             PopulateChildren(it, e.path()); // лениво? — рекурсивно (MVP)
-        } else if (firstFile_ == nullptr) {
-            firstFile_ = it;
         }
     }
 }

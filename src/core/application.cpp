@@ -786,7 +786,7 @@ void Application::ShowExplorer()
     Layout();
     const bool focused = explorer_->Focus();
     LogLayoutState(L"explorer");
-    LogLine(L"app: explorer focus=%d", focused ? 1 : 0);
+    Diag::LogLine(L"app: explorer focus=%d", focused ? 1 : 0);
 }
 
 void Application::ToggleTerminal()
@@ -801,7 +801,7 @@ void Application::ToggleTerminal()
     Layout();
     if (terminalVisible_ && terminal_) {
         const bool focused = terminal_->Focus();
-        LogLine(L"app: terminal focus=%d", focused ? 1 : 0);
+        Diag::LogLine(L"app: terminal focus=%d", focused ? 1 : 0);
     }
     LogLayoutState(L"terminal");
     Diag::LogTopLevelWindows(L"terminal");
@@ -869,15 +869,30 @@ bool Application::RunGuiSmoke()
     }
 
     // Двойной клик по файлу в дереве: должен открыть существующий редактор,
-    // а не создавать новый.
+    // а не создавать новый. Используем реальные mouse-сообщения по прямоугольнику
+    // первого файла верхнего уровня: так проверяется и hit-test, и подкласс,
+    // который доставляет WM_NOTIFY в FileExplorer.
     if (explorer_ && explorer_->FirstFileItem() != nullptr) {
-        NMITEMACTIVATE activate = {};
-        activate.hdr.code = NM_DBLCLK;
-        activate.hdr.hwndFrom = explorer_->Handle();
-        activate.itemNew = explorer_->FirstFileItem();
-        ::SendMessageW(explorer_->Handle(), WM_NOTIFY,
-                       reinterpret_cast<WPARAM>(explorer_->Handle()),
-                       reinterpret_cast<LPARAM>(&activate));
+        HTREEITEM fileItem = explorer_->FirstFileItem();
+        RECT itemRect{};
+        if (::TreeView_GetItemRect(explorer_->Handle(), fileItem, &itemRect, TVIR_BOUNDS)) {
+            POINT pt{(itemRect.left + itemRect.right) / 2,
+                     (itemRect.top + itemRect.bottom) / 2};
+            ::ClientToScreen(explorer_->Handle(), &pt);
+            ::SetCursorPos(pt.x, pt.y);
+
+            RECT treeRc{};
+            ::GetClientRect(explorer_->Handle(), &treeRc);
+            const LPARAM pos = MAKELPARAM(pt.x - treeRc.left, pt.y - treeRc.top);
+
+            explorer_->Focus();
+            ::SendMessageW(explorer_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
+            ::SendMessageW(explorer_->Handle(), WM_LBUTTONUP, 0, pos);
+            PumpUntil([] { return false; }, 50);
+            ::SendMessageW(explorer_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
+            ::SendMessageW(explorer_->Handle(), WM_LBUTTONDBLCLK, MK_LBUTTON, pos);
+            ::SendMessageW(explorer_->Handle(), WM_LBUTTONUP, 0, pos);
+        }
         PumpUntil([&] { return !editor_->CurrentPath().empty(); }, 3000);
         wchar_t title[256] = {};
         ::GetWindowTextW(mainWnd_, title, sizeof(title) / sizeof(title[0]));
