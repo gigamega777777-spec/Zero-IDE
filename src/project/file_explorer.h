@@ -31,8 +31,6 @@ public:
     LRESULT HandleNotify(NMHDR* nm);
 
 private:
-    static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
-                                        DWORD_PTR uIdSubclass, DWORD_PTR dwRefData);
     LRESULT HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     void Init();

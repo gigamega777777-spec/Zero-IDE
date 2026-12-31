@@ -46,6 +46,9 @@ HTREEITEM InsertItem(HWND tree, HTREEITEM parent, const std::wstring& text, int 
         tvi.cchTextMax = static_cast<int>(std::wcslen(text.c_str()));
         tvi.lParam = static_cast<LPARAM>(lParam);
         isa.item = tvi;
+        // itemMask указывает, какие поля item действительно заполнены;
+        // при 0 контроль может игнорировать текст/параметр элемента.
+        isa.itemMask = tvi.mask;
         return reinterpret_cast<HTREEITEM>(
             ::SendMessageW(tree, TVM_INSERTITEM, reinterpret_cast<WPARAM>(parent),
                            reinterpret_cast<LPARAM>(&isa)));
@@ -150,11 +153,11 @@ void FileExplorer::Init()
         parent_, nullptr, inst_, this);
     if (tree_ == nullptr) return;
 
-    // WM_NCCREATE уже был отправлен до SetWindowSubclass, поэтому
-    // userdata выставляем сразу после создания: иначе подкласс не получает
-    // WM_NOTIFY (двойной клик по файлу) и всё обрабатывает родитель.
-    ::SetWindowLongPtrW(tree_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-    ::SetWindowSubclass(tree_, &FileExplorer::SubclassProc, 1, 0);
+    // Уведомления дерева (NM_DBLCLK и т.п.) оно отправляет родителю
+    // (mainWnd_), а Application::WndProc прокидывает их в
+    // FileExplorer::HandleNotify. Подкласс дерева не нужен: он перехватывал
+    // TVM_INSERTITEM и через DefWindowProc не всегда доставлял управляющие
+    // сообщения самому контролу, из-за чего дерево оставалось пустым.
     ::SendMessageW(tree_, WM_SETFONT, reinterpret_cast<WPARAM>(::GetStockObject(DEFAULT_GUI_FONT)), 0);
     ::SendMessageW(tree_, TVM_SETEXTENDEDSTYLE, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
 
@@ -201,27 +204,15 @@ void FileExplorer::CreateImageList()
                   folderImage_, fileImage_);
 }
 
-LRESULT CALLBACK FileExplorer::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
-                                           DWORD_PTR, DWORD_PTR)
-{
-    auto* self = reinterpret_cast<FileExplorer*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-    if (self == nullptr && msg == WM_NCCREATE) {
-        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
-        self = reinterpret_cast<FileExplorer*>(cs->lpCreateParams);
-        ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
-        return ::DefWindowProcW(hwnd, msg, wParam, lParam);
-    }
-    if (self == nullptr) return ::DefWindowProcW(hwnd, msg, wParam, lParam);
-    return self->HandleMsg(hwnd, msg, wParam, lParam);
-}
-
 LRESULT CALLBACK FileExplorer::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     switch (msg) {
     case WM_NOTIFY: {
         auto* nm = reinterpret_cast<NMHDR*>(lParam);
         if (HandleDoubleClick(nm)) return TRUE;
-        break;
+        // Прочие уведомления дерева обрабатывает сам контрол; здесь ничего
+        // не делаем (DefWindowProc для WM_NOTIFY не нужен).
+        return 0;
     }
     case WM_SIZE:
         ::MoveWindow(hwnd, 0, 0, LOWORD(lParam), HIWORD(lParam), TRUE);
@@ -235,7 +226,9 @@ LRESULT CALLBACK FileExplorer::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
 LRESULT FileExplorer::HandleNotify(NMHDR* nm)
 {
     if (nm == nullptr) return 0;
-    return HandleMsg(nm->hwndFrom, nm->code, 0, reinterpret_cast<LPARAM>(nm));
+    // HandleMsg ожидает WM_NOTIFY с NMHDR в lParam (как подкласс получал бы),
+    // поэтому передаём именно WM_NOTIFY, а не код уведомления.
+    return HandleMsg(nm->hwndFrom, WM_NOTIFY, 0, reinterpret_cast<LPARAM>(nm));
 }
 
 bool FileExplorer::HandleDoubleClick(NMHDR* nm)
@@ -244,8 +237,8 @@ bool FileExplorer::HandleDoubleClick(NMHDR* nm)
 
     // Намеренно используем hit-test по позиции курсора: NMITEMACTIVATE не
     // содержит HTREEITEM в переносимом виде, а дерево само знает, под каким
-    // курсором был двойной клик. Подкласс теперь получает WM_NOTIFY
-    // (userdata выставлен после создания), поэтому это сообщение доходит сюда.
+    // курсором был двойной клик. Уведомление приходит от Application::WndProc
+    // (дерево отправляет его родителю), см. FileExplorer::HandleNotify.
     POINT pt = {};
     ::GetCursorPos(&pt);
     ::ScreenToClient(tree_, &pt);
