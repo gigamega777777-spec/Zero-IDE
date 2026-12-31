@@ -46,9 +46,6 @@ HTREEITEM InsertItem(HWND tree, HTREEITEM parent, const std::wstring& text, int 
         tvi.cchTextMax = static_cast<int>(std::wcslen(text.c_str()));
         tvi.lParam = static_cast<LPARAM>(lParam);
         isa.item = tvi;
-        // itemMask указывает, какие поля item действительно заполнены;
-        // при 0 контроль может игнорировать текст/параметр элемента.
-        isa.itemMask = tvi.mask;
         return reinterpret_cast<HTREEITEM>(
             ::SendMessageW(tree, TVM_INSERTITEM, reinterpret_cast<WPARAM>(parent),
                            reinterpret_cast<LPARAM>(&isa)));
