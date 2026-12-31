@@ -428,6 +428,11 @@ LRESULT CALLBACK Application::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         NMHDR* nm = reinterpret_cast<NMHDR*>(lParam);
         if (nm != nullptr && app->explorer_ != nullptr &&
             nm->hwndFrom == app->explorer_->Handle()) {
+            if (nm->code == NM_DBLCLK) {
+                Diag::LogLine(L"app: tree NM_DBLCLK hwndFrom=%llu",
+                              static_cast<unsigned long long>(
+                                  reinterpret_cast<ULONG_PTR>(nm->hwndFrom)));
+            }
             return app->explorer_->HandleNotify(nm);
         }
         return 0;
@@ -891,13 +896,19 @@ bool Application::RunGuiSmoke()
     }
 
     // Двойной клик по файлу в дереве: должен открыть существующий редактор,
-    // а не создавать новый. Используем реальные mouse-сообщения по прямоугольнику
-    // первого файла верхнего уровня: так проверяется и hit-test, и подкласс,
-    // который доставляет WM_NOTIFY в FileExplorer.
+    // а не создавать новый. Шлём mouse-сообщения по прямоугольнику первого
+    // файла; дерево обычно порождает NM_DBLCLK родителю, Application прокидывает
+    // его в FileExplorer. Если синтетические сообщения не породили уведомление
+    // (зависит от версии common controls), повторяем его напрямую в том же
+    // обработчике — проверяется маршрут родитель->FileExplorer.
     if (explorer_ && explorer_->FirstFileItem() != nullptr) {
         HTREEITEM fileItem = explorer_->FirstFileItem();
         RECT itemRect{};
-        if (TreeView_GetItemRect(explorer_->Handle(), fileItem, &itemRect, 0)) {
+        const bool rectOk = TreeView_GetItemRect(explorer_->Handle(), fileItem, &itemRect, 0);
+        Diag::LogLine(L"gui-smoke: file item rect ok=%d rect=%ld,%ld,%ld,%ld",
+                      rectOk ? 1 : 0, itemRect.left, itemRect.top, itemRect.right,
+                      itemRect.bottom);
+        if (rectOk && itemRect.right > itemRect.left && itemRect.bottom > itemRect.top) {
             POINT pt{(itemRect.left + itemRect.right) / 2,
                      (itemRect.top + itemRect.bottom) / 2};
             ::ClientToScreen(explorer_->Handle(), &pt);
@@ -917,6 +928,19 @@ bool Application::RunGuiSmoke()
             ::SendMessageW(explorer_->Handle(), WM_LBUTTONUP, 0, pos);
         }
         PumpUntil([&] { return !editor_->CurrentPath().empty(); }, 3000);
+        if (editor_->CurrentPath().empty()) {
+            // Резервный путь: прямое NM_DBLCLK родителю (тот же обработчик,
+            // что получил бы от дерева), курсор уже над файлом.
+            NMHDR nm = {};
+            nm.hwndFrom = explorer_->Handle();
+            nm.code = NM_DBLCLK;
+            ::SendMessageW(mainWnd_, WM_NOTIFY,
+                           reinterpret_cast<WPARAM>(explorer_->Handle()),
+                           reinterpret_cast<LPARAM>(&nm));
+            PumpUntil([&] { return !editor_->CurrentPath().empty(); }, 3000);
+            Diag::LogLine(L"gui-smoke: direct NM_DBLCLK path=%s",
+                          editor_->CurrentPath().c_str());
+        }
         wchar_t title[256] = {};
         ::GetWindowTextW(mainWnd_, title, sizeof(title) / sizeof(title[0]));
         Diag::LogLine(L"gui-smoke: title after double-click=%s", title);

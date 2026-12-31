@@ -38,7 +38,7 @@ private:
     void PopulateChildren(HTREEITEM parentItem, const std::filesystem::path& dir);
     HTREEITEM FindDirectFile(HTREEITEM parent);
     bool HandleDoubleClick(NMHDR* nm);
-    void OpenItem(HTREEITEM item);
+    bool OpenItem(HTREEITEM item);
 
     HWND parent_ = nullptr;
     HINSTANCE inst_ = nullptr;

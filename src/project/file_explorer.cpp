@@ -232,6 +232,9 @@ bool FileExplorer::HandleDoubleClick(NMHDR* nm)
 {
     if (nm->code != NM_DBLCLK) return false;
 
+    Diag::LogLine(L"explorer: NM_DBLCLK from=%llu",
+                  static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(nm->hwndFrom)));
+
     // Намеренно используем hit-test по позиции курсора: NMITEMACTIVATE не
     // содержит HTREEITEM в переносимом виде, а дерево само знает, под каким
     // курсором был двойной клик. Уведомление приходит от Application::WndProc
@@ -243,17 +246,28 @@ bool FileExplorer::HandleDoubleClick(NMHDR* nm)
     TVHITTESTINFO hti = {};
     hti.pt = pt;
     TreeView_HitTest(tree_, &hti);
-    if (hti.hItem == nullptr) return false;
+    if (hti.hItem == nullptr) {
+        RECT tc = {};
+        ::GetClientRect(tree_, &tc);
+        Diag::LogLine(L"explorer: dblclick hit none pt=%ld,%ld client=%ld,%ld",
+                      pt.x, pt.y, tc.right, tc.bottom);
+        return false;
+    }
 
     const int idx = ItemData(tree_, hti.hItem);
-    if (idx < 0 || idx >= static_cast<int>(items_.size())) return false;
+    if (idx < 0 || idx >= static_cast<int>(items_.size())) {
+        Diag::LogLine(L"explorer: dblclick item idx=%d out of range", idx);
+        return false;
+    }
 
     std::error_code ec;
-    if (std::filesystem::is_directory(items_[idx], ec)) {
-        return false; // папку раскрывает/сворачивает само дерево
-    }
-    OpenItem(hti.hItem);
-    return true;
+    const bool isDir = std::filesystem::is_directory(items_[idx], ec);
+    Diag::LogLine(L"explorer: dblclick item=%llu idx=%d path=%s dir=%d",
+                  static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(hti.hItem)),
+                  idx, items_[idx].c_str(), isDir ? 1 : 0);
+    if (isDir) return false; // папку раскрывает/сворачивает само дерево
+
+    return OpenItem(hti.hItem);
 }
 
 HTREEITEM FileExplorer::FindDirectFile(HTREEITEM parent)
@@ -335,14 +349,21 @@ void FileExplorer::PopulateChildren(HTREEITEM parentItem, const std::filesystem:
     }
 }
 
-void FileExplorer::OpenItem(HTREEITEM item)
+bool FileExplorer::OpenItem(HTREEITEM item)
 {
-    if (item == nullptr) return;
-    int idx = ItemData(tree_, item);
-    if (idx < 0 || idx >= static_cast<int>(items_.size())) return;
+    if (item == nullptr) return false;
+    const int idx = ItemData(tree_, item);
+    if (idx < 0 || idx >= static_cast<int>(items_.size())) {
+        Diag::LogLine(L"explorer: open item idx=%d out of range", idx);
+        return false;
+    }
     std::error_code ec;
-    if (std::filesystem::is_directory(items_[idx], ec)) return;
-    if (onOpen_) onOpen_(items_[idx]);
+    const bool isDir = std::filesystem::is_directory(items_[idx], ec);
+    if (isDir) return false;
+    const bool opened = onOpen_ ? onOpen_(items_[idx]) : false;
+    Diag::LogLine(L"explorer: open path=%s opened=%d", items_[idx].c_str(),
+                  opened ? 1 : 0);
+    return opened;
 }
 
 void FileExplorer::SetVisible(bool visible)
