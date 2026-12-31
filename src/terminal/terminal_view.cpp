@@ -183,14 +183,24 @@ void VtScreen::Put(wchar_t ch)
         return;
     }
     if (ch == L'\b') {
-        if (curCol_ > 0) --curCol_;
+        if (curCol_ > 0) {
+            --curCol_;
+            cells_[static_cast<std::size_t>(curRow_) * cols_ + curCol_] = L' ';
+        }
         return;
     }
     if (ch == L'\t') {
-        curCol_ = (curCol_ / 8 + 1) * 8;
-        if (curCol_ >= cols_) {
+        const int next = (curCol_ / 8 + 1) * 8;
+        const std::size_t rowStart = static_cast<std::size_t>(curRow_) * cols_;
+        if (next >= cols_) {
+            std::fill(cells_.begin() + rowStart + curCol_,
+                      cells_.begin() + rowStart + cols_, L' ');
             curCol_ = 0;
             Newline();
+        } else {
+            std::fill(cells_.begin() + rowStart + curCol_,
+                      cells_.begin() + rowStart + next, L' ');
+            curCol_ = next;
         }
         return;
     }
