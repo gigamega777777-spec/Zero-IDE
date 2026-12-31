@@ -35,12 +35,15 @@ HTREEITEM InsertItem(HWND tree, HTREEITEM parent, const std::wstring& text, int 
     isa.hParent = parent;
     isa.hInsertAfter = TVI_LAST;
 
-    auto send = [&](int img) {
+    auto send = [&](int img, bool withImage) {
         TVITEMW tvi = {};
-        tvi.mask = TVIF_TEXT | TVIF_PARAM | TVIF_IMAGE;
+        tvi.mask = TVIF_TEXT | TVIF_PARAM;
+        if (withImage) {
+            tvi.mask |= TVIF_IMAGE;
+            tvi.iImage = img;
+        }
         tvi.pszText = const_cast<wchar_t*>(text.c_str());
         tvi.cchTextMax = static_cast<int>(std::wcslen(text.c_str()));
-        tvi.iImage = img;
         tvi.lParam = static_cast<LPARAM>(lParam);
         isa.item = tvi;
         return reinterpret_cast<HTREEITEM>(
@@ -48,9 +51,14 @@ HTREEITEM InsertItem(HWND tree, HTREEITEM parent, const std::wstring& text, int 
                            reinterpret_cast<LPARAM>(&isa)));
     };
 
-    HTREEITEM item = send(image);
+    HTREEITEM item = send(image, true);
     if (item == nullptr && image != -1) {
-        item = send(-1);
+        item = send(-1, true);
+    }
+    if (item == nullptr) {
+        // Иногда контроль отвергает TVIF_IMAGE (пустой/невалидный ImageList),
+        // но принимает элемент без маски иконки.
+        item = send(0, false);
     }
     return item;
 }
@@ -107,8 +115,11 @@ bool FileExplorer::SetRoot(const std::filesystem::path& root)
         rootItem = InsertItem(tree_, nullptr, rootText, kRootIndex, -1);
     }
     if (rootItem == nullptr) {
-        Diag::LogLine(L"explorer: root insert failed entries=%d count=%d",
-                      static_cast<int>(items_.size()), ItemCount());
+        Diag::LogLine(L"explorer: root insert failed entries=%d count=%d style=0x%08lx existingRoot=%llu",
+                      static_cast<int>(items_.size()), ItemCount(),
+                      ::GetWindowLongPtrW(tree_, GWL_STYLE),
+                      static_cast<unsigned long long>(
+                          reinterpret_cast<ULONG_PTR>(TreeView_GetRoot(tree_))));
         return false;
     }
     rootItem_ = rootItem;

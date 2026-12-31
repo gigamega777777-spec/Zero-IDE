@@ -293,11 +293,10 @@ bool Application::Initialize()
         mainWnd_, instance_,
         [this](const std::filesystem::path& p) { return OpenInEditor(p); });
     if (explorer_ != nullptr) {
-        explorer_->SetRoot(std::filesystem::current_path());
         // Панель файлов — постоянная левая часть интерфейса, а не
         // временная вкладка: существует и показана по умолчанию.
         explorer_->SetVisible(true);
-        Diag::LogLine(L"app: explorer created and visible");
+        Diag::LogLine(L"app: explorer created");
     } else {
         Diag::LogLine(L"app: explorer creation failed");
     }
@@ -313,6 +312,13 @@ bool Application::Initialize()
 
     // 6. Показываем окно.
     ::ShowWindow(mainWnd_, cmdShow_);
+    // Дерево заполняем после реализации окна: TVM_INSERTITEM на
+    // нереализованном дереве может возвращать nullptr (зафиксировано в CI-логе).
+    if (explorer_ != nullptr) {
+        const bool rooted = explorer_->SetRoot(std::filesystem::current_path());
+        Diag::LogLine(L"app: explorer root=%d items=%d", rooted ? 1 : 0,
+                      explorer_->ItemCount());
+    }
     ::UpdateWindow(mainWnd_);
 
     UpdateTitle();
@@ -853,6 +859,15 @@ bool Application::RunGuiSmoke()
     if (explorer_) {
         explorer_->SetVisible(true);
         Layout();
+        if (explorer_->ItemCount() == 0) {
+            // Страховка: если дерево не успело заполниться при инициализации
+            // (нереализованное окно), повторяем SetRoot после Show/Update.
+            ::UpdateWindow(mainWnd_);
+            const bool retried = explorer_->SetRoot(std::filesystem::current_path());
+            Diag::LogLine(L"gui-smoke: explorer SetRoot retry=%d items=%d",
+                          retried ? 1 : 0, explorer_->ItemCount());
+            Layout();
+        }
         const bool focused = explorer_->Focus();
         Diag::LogLine(L"gui-smoke: explorer items=%d visible=%d focused=%d",
                       explorer_->ItemCount(), explorer_->IsVisible() ? 1 : 0,
