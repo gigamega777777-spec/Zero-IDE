@@ -8,6 +8,8 @@ using Giga::Diag::LogLine;
 
 #include <commctrl.h>
 
+#include <algorithm>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -104,6 +106,315 @@ std::wstring StripAnsiSequences(const std::wstring& text)
 
 } // namespace
 
+VtScreen::VtScreen()
+    : cells_(static_cast<std::size_t>(kMaxCols) * kMaxRows, L' ')
+{
+}
+
+int VtScreen::Arg(const std::vector<int>& params, int index, int defaultValue)
+{
+    if (index < 0 || index >= static_cast<int>(params.size())) {
+        return defaultValue;
+    }
+    return params[index];
+}
+
+int VtScreen::Clamp(int value, int low, int high)
+{
+    if (value < low) return low;
+    if (value > high) return high;
+    return value;
+}
+
+void VtScreen::SetSize(int cols, int rows)
+{
+    if (cols < 1) cols = 1;
+    if (cols > kMaxCols) cols = kMaxCols;
+    if (rows < 1) rows = 1;
+    if (rows > kMaxRows) rows = kMaxRows;
+    if (cols == cols_ && rows == rows_) return;
+
+    const int oldCols = cols_;
+    const int oldRows = rows_;
+    std::vector<wchar_t> old;
+    old.swap(cells_);
+
+    cells_.assign(static_cast<std::size_t>(kMaxCols) * kMaxRows, L' ');
+    cols_ = cols;
+    rows_ = rows;
+
+    const int copyCols = std::min(oldCols, cols_);
+    const int copyRows = std::min(oldRows, rows_);
+    for (int r = 0; r < copyRows; ++r) {
+        std::copy_n(old.begin() + static_cast<std::size_t>(r) * oldCols,
+                    copyCols, cells_.begin() + static_cast<std::size_t>(r) * cols_);
+    }
+    curRow_ = Clamp(curRow_, 0, rows_ - 1);
+    curCol_ = Clamp(curCol_, 0, cols_ - 1);
+}
+
+void VtScreen::ScrollUp()
+{
+    if (rows_ <= 1) return;
+    std::memmove(cells_.data(),
+                cells_.data() + cols_,
+                sizeof(wchar_t) * static_cast<std::size_t>(rows_ - 1) * cols_);
+    std::fill(cells_.end() - cols_, cells_.end(), L' ');
+}
+
+void VtScreen::Newline()
+{
+    if (curRow_ == rows_ - 1) {
+        ScrollUp();
+    } else {
+        ++curRow_;
+    }
+    curCol_ = 0;
+}
+
+void VtScreen::Put(wchar_t ch)
+{
+    if (ch == L'\r') {
+        curCol_ = 0;
+        return;
+    }
+    if (ch == L'\n') {
+        Newline();
+        return;
+    }
+    if (ch == L'\b') {
+        if (curCol_ > 0) --curCol_;
+        return;
+    }
+    if (ch == L'\t') {
+        curCol_ = (curCol_ / 8 + 1) * 8;
+        if (curCol_ >= cols_) {
+            curCol_ = 0;
+            Newline();
+        }
+        return;
+    }
+    if (ch == 0 || ch < 0x20 || ch == 0x7F) {
+        return; // прочие управляющие символы не печатаем
+    }
+
+    if (curCol_ >= cols_) {
+        curCol_ = 0;
+        Newline();
+    }
+    cells_[static_cast<std::size_t>(curRow_) * cols_ + curCol_] = ch;
+    ++curCol_;
+    if (curCol_ >= cols_) {
+        if (curRow_ == rows_ - 1) {
+            ScrollUp();
+        } else {
+            ++curRow_;
+        }
+        curCol_ = 0;
+    }
+}
+
+void VtScreen::EraseDisplay(int mode)
+{
+    if (mode == 2) {
+        std::fill(cells_.begin(), cells_.end(), L' ');
+        return;
+    }
+    const std::size_t cursorPos = static_cast<std::size_t>(curRow_) * cols_ + curCol_;
+    if (mode == 1) {
+        std::fill(cells_.begin(), cells_.begin() + static_cast<std::ptrdiff_t>(cursorPos), L' ');
+    } else {
+        std::fill(cells_.begin() + static_cast<std::ptrdiff_t>(cursorPos), cells_.end(), L' ');
+    }
+}
+
+void VtScreen::EraseLine(int mode)
+{
+    const std::size_t rowStart = static_cast<std::size_t>(curRow_) * cols_;
+    if (mode == 2) {
+        std::fill(cells_.begin() + rowStart, cells_.begin() + rowStart + cols_, L' ');
+        return;
+    }
+    if (mode == 1) {
+        std::fill(cells_.begin() + rowStart,
+                  cells_.begin() + rowStart + curCol_ + 1, L' ');
+        return;
+    }
+    std::fill(cells_.begin() + rowStart + curCol_, cells_.begin() + rowStart + cols_, L' ');
+}
+
+void VtScreen::ApplyCsi(bool privateMode, const std::vector<int>& params, wchar_t final)
+{
+    if (privateMode) {
+        // Приватные режимы (?, 25l/h и т.п.) для отрисовки не важны.
+        return;
+    }
+
+    switch (final) {
+    case L'A':
+        curRow_ = Clamp(curRow_ - Arg(params, 0, 1), 0, rows_ - 1);
+        break;
+    case L'B':
+        curRow_ = Clamp(curRow_ + Arg(params, 0, 1), 0, rows_ - 1);
+        break;
+    case L'C':
+        curCol_ = Clamp(curCol_ + Arg(params, 0, 1), 0, cols_ - 1);
+        break;
+    case L'D':
+        curCol_ = Clamp(curCol_ - Arg(params, 0, 1), 0, cols_ - 1);
+        break;
+    case L'E':
+        curRow_ = Clamp(curRow_ + Arg(params, 0, 1), 0, rows_ - 1);
+        curCol_ = 0;
+        break;
+    case L'F':
+        curRow_ = Clamp(curRow_ - Arg(params, 0, 1), 0, rows_ - 1);
+        curCol_ = 0;
+        break;
+    case G:
+        curCol_ = Clamp(Arg(params, 0, 1) - 1, 0, cols_ - 1);
+        break;
+    case L'd':
+        curRow_ = Clamp(Arg(params, 0, 1) - 1, 0, rows_ - 1);
+        break;
+    case H:
+    case L'f':
+        curRow_ = Clamp(Arg(params, 0, 1) - 1, 0, rows_ - 1);
+        curCol_ = Clamp(Arg(params, 1, 1) - 1, 0, cols_ - 1);
+        break;
+    case J:
+        EraseDisplay(Arg(params, 0, 0));
+        break;
+    case K:
+        EraseLine(Arg(params, 0, 0));
+        break;
+    case L'm':
+        // SGR: цвета/курсив не эмулируются, но последовательность пропускаем.
+        break;
+    case L's':
+    case L'u':
+        // Сохранение/восстановление курсора не нужно для простого экрана.
+        break;
+    default:
+        break;
+    }
+}
+
+void VtScreen::HandleCsi(const std::wstring& text, std::size_t& i)
+{
+    i += 2; // ESC [
+    bool privateMode = false;
+    if (i < text.size() && text[i] == L'?') {
+        privateMode = true;
+        ++i;
+    }
+
+    std::vector<int> params;
+    int value = 0;
+    bool hasValue = false;
+    while (i < text.size()) {
+        const wchar_t c = text[i];
+        if (c >= L'0' && c <= L'9') {
+            value = value * 10 + (c - L'0');
+            hasValue = true;
+            ++i;
+        } else if (c == L';') {
+            params.push_back(hasValue ? value : 0);
+            value = 0;
+            hasValue = false;
+            ++i;
+        } else if (c >= 0x40 && c <= 0x7E) {
+            params.push_back(hasValue ? value : 0);
+            ApplyCsi(privateMode, params, c);
+            ++i;
+            return;
+        } else {
+            ++i; // интермедиаты и прочий мусор CSI
+        }
+    }
+}
+
+void VtScreen::HandleEscape(const std::wstring& text, std::size_t& i)
+{
+    if (i + 1 >= text.size()) {
+        i = text.size();
+        return;
+    }
+    const wchar_t next = text[i + 1];
+    if (next == L'[') {
+        HandleCsi(text, i);
+        return;
+    }
+    if (next == L']') {
+        // OSC: заголовок окна, clipboard и т.п. для отрисовки не нужны.
+        i += 2;
+        while (i < text.size()) {
+            if (text[i] == L'\a') {
+                ++i;
+                break;
+            }
+            if (text[i] == 0x1B && i + 1 < text.size() && text[i + 1] == L'\\') {
+                i += 2;
+                break;
+            }
+            ++i;
+        }
+        return;
+    }
+    i += 2; // простая ESC-последовательность
+}
+
+void VtScreen::Feed(const std::wstring& text)
+{
+    std::size_t i = 0;
+    while (i < text.size()) {
+        wchar_t ch = text[i];
+        if (ch >= 0xD800 && ch <= 0xDBFF && i + 1 < text.size() &&
+            text[i + 1] >= 0xDC00 && text[i + 1] <= 0xDFFF) {
+            // Суррогатная пара: сохраняем обе половины, чтобы строка осталась
+            // валидной UTF-16 (REPLACESEL/EDIT ожидают wchar_t).
+            Put(ch);
+            Put(text[i + 1]);
+            i += 2;
+            continue;
+        }
+        if (ch == 0x1B) {
+            HandleEscape(text, i);
+            continue;
+        }
+        Put(ch);
+        ++i;
+    }
+}
+
+void VtScreen::Render(std::wstring& out) const
+{
+    out.clear();
+    out.reserve(static_cast<std::size_t>(rows_) * (static_cast<std::size_t>(cols_) + 2));
+    for (int r = 0; r < rows_; ++r) {
+        const wchar_t* row = cells_.data() + static_cast<std::size_t>(r) * cols_;
+        std::size_t end = static_cast<std::size_t>(cols_);
+        while (end > 0 && row[end - 1] == L' ') {
+            --end;
+        }
+        out.append(row, end);
+        if (r + 1 < rows_) {
+            out += L"\r\n";
+        }
+    }
+}
+
+void VtScreen::RenderTail(std::wstring& out, std::size_t maxChars) const
+{
+    std::wstring full;
+    Render(full);
+    if (full.size() <= maxChars) {
+        out = full;
+        return;
+    }
+    out = full.substr(full.size() - maxChars);
+}
+
 TerminalView::TerminalView(HWND parent, HINSTANCE inst)
     : parent_(parent), inst_(inst)
 {
@@ -186,25 +497,6 @@ bool TerminalView::StartPty()
     });
     LogLine(ok ? L"terminal: pty StartPty ok" : L"terminal: pty StartPty failed");
     return ok;
-}
-
-void TerminalView::AppendText(const std::wstring& text)
-{
-    if (edit_ == nullptr || text.empty()) {
-        return;
-    }
-    const LRESULT len = ::SendMessageW(edit_, WM_GETTEXTLENGTH, 0, 0);
-    ::SendMessageW(edit_, EM_SETSEL, len, len);
-    ::SendMessageW(edit_, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(text.c_str()));
-    ::SendMessageW(edit_, EM_SCROLLCARET, 0, 0);
-
-    {
-        std::lock_guard<std::mutex> lock(transcriptMu_);
-        transcript_ += text;
-        if (transcript_.size() > 4u * 1024u * 1024u) {
-            transcript_.erase(0, 1024u * 1024u);
-        }
-    }
 }
 
 bool TerminalView::Contains(const wchar_t* needle) const
@@ -292,7 +584,71 @@ bool TerminalView::SendText(const std::wstring& text)
 void TerminalView::AppendDiagnostic(const wchar_t* text)
 {
     LogLine(L"terminal: diagnostic: %s", text);
-    AppendText(text);
+    screen_.Feed(text);
+    RenderToEdit();
+}
+
+int TerminalView::TextLength() const
+{
+    if (edit_ == nullptr) {
+        return 0;
+    }
+    return static_cast<int>(::SendMessageW(edit_, WM_GETTEXTLENGTH, 0, 0));
+}
+
+bool TerminalView::ScreenContains(const wchar_t* needle) const
+{
+    if (needle == nullptr) {
+        return false;
+    }
+    std::wstring text;
+    screen_.Render(text);
+    return text.find(needle) != std::wstring::npos;
+}
+
+void TerminalView::ScreenTail(std::wstring& out, std::size_t maxChars) const
+{
+    screen_.RenderTail(out, maxChars);
+}
+
+bool TerminalView::IsFocused() const
+{
+    return edit_ != nullptr && ::GetFocus() == edit_;
+}
+
+bool TerminalView::Focus()
+{
+    if (edit_ == nullptr || !::IsWindow(edit_) || !::IsWindowVisible(edit_)) {
+        return false;
+    }
+    // Поднимаем терминал над соседними панелями: MoveWindow/ресайз
+    // не меняют z-order, и старый фон/редактор не должен перекрывать клики.
+    ::SetWindowPos(edit_, HWND_TOP, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (::GetFocus() != edit_) {
+        ::SetForegroundWindow(parent_);
+        ::SetFocus(edit_);
+    }
+    return ::GetFocus() == edit_;
+}
+
+void TerminalView::RenderToEdit()
+{
+    if (edit_ == nullptr) {
+        return;
+    }
+    std::wstring text;
+    screen_.Render(text);
+    if (text.empty()) {
+        return;
+    }
+    // EDIT — Unicode-контроль; screen_ уже в UTF-16. Полная замена текста
+    // держит курсор в конце и не оставляет ANSI-escape-мусора на экране.
+    ::SendMessageW(edit_, EM_SETSEL, static_cast<WPARAM>(text.size()),
+                  static_cast<LPARAM>(text.size()));
+    ::SendMessageW(edit_, EM_REPLACESEL, FALSE,
+                  reinterpret_cast<LPARAM>(text.c_str()));
+    ::SendMessageW(edit_, EM_SCROLLCARET, 0, 0);
 }
 
 void TerminalView::AppendOutput(const char* data, std::size_t size)
@@ -363,15 +719,25 @@ void TerminalView::DrainOutput()
     ::MultiByteToWideChar(CP_UTF8, 0, complete.data(), static_cast<int>(complete.size()),
                           wide.data(), wlen);
 
-    // Дописываем в конец EDIT и прокручиваем к новому каретке.
-    AppendText(wide);
+    // Показываем только отрисованный экран: последовательности ANSI
+    // (очистка экрана, курсор, SGR) не должны попадать в EDIT.
+    screen_.SetSize(cols_ > 0 ? cols_ : 120, rows_ > 0 ? rows_ : 30);
+    screen_.Feed(wide);
+    RenderToEdit();
+
+    {
+        std::lock_guard<std::mutex> lock(transcriptMu_);
+        transcript_ += wide;
+        if (transcript_.size() > 4u * 1024u * 1024u) {
+            transcript_.erase(0, 1024u * 1024u);
+        }
+    }
 
     static int logged = 0;
     if (logged < 20) {
         ++logged;
-        const int len = static_cast<int>(::SendMessageW(edit_, WM_GETTEXTLENGTH, 0, 0));
-        LogLine(L"terminal: edit len=%d visible=%d", len,
-                ::IsWindowVisible(edit_) ? 1 : 0);
+        LogLine(L"terminal: edit len=%d visible=%d",
+                TextLength(), ::IsWindowVisible(edit_) ? 1 : 0);
     }
 }
 
@@ -394,6 +760,13 @@ LRESULT CALLBACK TerminalView::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
     if (msg == WM_TERM_DATA) {
         DrainOutput();
         return 0;
+    }
+    // Клик/двойной клик по терминалу явно приводит фокус к EDIT: это
+    // защищает от случаев, когда родитель или другой ребёнок забирает
+    // фокус после ShowWindow/MoveWindow.
+    if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {
+        ::SetFocus(hwnd);
+        return ::DefWindowProcW(hwnd, msg, wParam, lParam);
     }
     if (msg == WM_TIMER && wParam == kWatchdogTimer) {
         if (edit_ == nullptr) {
@@ -473,10 +846,11 @@ LRESULT CALLBACK TerminalView::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
         return 0;
     }
     if (msg == WM_SIZE) {
-        // Размер контрола уже задан родителем (Layout/MoveWindow);
-        // пересчитываем только размер псевдоконсоли.
+        // Сначала даём EDIT обработать размер, потом пересчитываем
+        // псевдоконсоль и экран (без реентрантных сообщений внутри WM_SIZE).
+        const LRESULT result = ::DefWindowProcW(hwnd, msg, wParam, lParam);
         ResizeTerminal();
-        return 0;
+        return result;
     }
     if (msg == WM_NCDESTROY) {
         ::RemoveWindowSubclass(hwnd, &TerminalView::SubclassProc, 1);
@@ -496,10 +870,13 @@ void TerminalView::SetVisible(bool visible)
         return;
     }
     ::ShowWindow(edit_, visible ? SW_SHOW : SW_HIDE);
-    if (visible && !watchdogStarted_) {
-        watchdogStarted_ = true;
-        watchdogAttempts_ = 0;
-        ::SetTimer(edit_, kWatchdogTimer, kWatchdogMs, nullptr);
+    if (visible) {
+        if (!watchdogStarted_) {
+            watchdogStarted_ = true;
+            watchdogAttempts_ = 0;
+            ::SetTimer(edit_, kWatchdogTimer, kWatchdogMs, nullptr);
+        }
+        Focus();
     }
 }
 
@@ -519,6 +896,11 @@ void TerminalView::ResizeTerminal()
         ::GetTextMetricsW(dc, &tm);
         int cols = ec.right / (sz.cx > 0 ? sz.cx : 8);
         int rows = ec.bottom / (tm.tmHeight > 0 ? tm.tmHeight : 16);
+        if (cols < 1) cols = 1;
+        if (rows < 1) rows = 1;
+        cols_ = cols;
+        rows_ = rows;
+        screen_.SetSize(cols, rows);
         ::ReleaseDC(edit_, dc);
         static int logged = 0;
         if (logged < 10) {
@@ -527,6 +909,7 @@ void TerminalView::ResizeTerminal()
                     static_cast<long>(ec.right), static_cast<long>(ec.bottom));
         }
         pty_.Resize(cols, rows);
+        RenderToEdit();
     }
 }
 

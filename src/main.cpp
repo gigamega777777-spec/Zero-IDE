@@ -104,6 +104,15 @@ int WINAPI wWinMain(HINSTANCE hInstance,
 
     // Необязательный режим для CI/диагностики: проверяет шрифт, ConPTY и
     // круг "ввод -> вывод" и завершается с кодом 0/1/2 без цикла сообщений.
+    if (std::wcsstr(pCmdLine, L"--gui-smoke") != nullptr) {
+        Giga::Application app(hInstance, SW_SHOW);
+        if (!app.Initialize()) {
+            Giga::Diag::LogLine(L"gui-smoke: initialize failed");
+            return 2;
+        }
+        return app.RunGuiSmoke() ? 0 : 1;
+    }
+
     if (std::wcsstr(pCmdLine, L"--selftest") != nullptr) {
         Giga::Application app(hInstance, SW_HIDE);
         if (!app.Initialize()) {

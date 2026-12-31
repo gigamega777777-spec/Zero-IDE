@@ -10,7 +10,44 @@
 
 #include "pty_session.h"
 
+#include <vector>
+
 namespace Giga::Terminal {
+
+// Минимальный VT-экран: конвертирует поток ANSI/VT из ConPTY в текст,
+// который можно показать в EDIT. Поддерживает печать, переносы, курсор,
+// стирание строк/экрана и базовые CSI-последовательности. Цвета/полноэкранные
+// TUIs не эмулируются — это сознательное ограничение минималистичного клиента.
+class VtScreen {
+public:
+    static constexpr int kMaxCols = 400;
+    static constexpr int kMaxRows = 200;
+
+    VtScreen();
+
+    void SetSize(int cols, int rows);
+    void Feed(const std::wstring& text);
+    void Render(std::wstring& out) const;
+    void RenderTail(std::wstring& out, std::size_t maxChars) const;
+
+private:
+    void Put(wchar_t ch);
+    void Newline();
+    void ScrollUp();
+    void HandleEscape(const std::wstring& text, std::size_t& i);
+    void HandleCsi(const std::wstring& text, std::size_t& i);
+    void ApplyCsi(bool privateMode, const std::vector<int>& params, wchar_t final);
+    void EraseDisplay(int mode);
+    void EraseLine(int mode);
+    static int Arg(const std::vector<int>& params, int index, int defaultValue);
+    static int Clamp(int value, int low, int high);
+
+    int cols_ = 120;
+    int rows_ = 30;
+    std::vector<wchar_t> cells_;
+    int curRow_ = 0;
+    int curCol_ = 0;
+};
 
 class TerminalView {
 public:
@@ -36,16 +73,23 @@ public:
     // Пересчёт размеров в символы и ResizePseudoConsole.
     void ResizeTerminal();
 
+    // Диагностика/смоук: текст в EDIT и содержимое VT-экрана.
+    int TextLength() const;
+    bool ScreenContains(const wchar_t* needle) const;
+    void ScreenTail(std::wstring& out, std::size_t maxChars) const;
+    bool IsFocused() const;
+    bool Focus();
+
 private:
     static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                         DWORD_PTR, DWORD_PTR);
     LRESULT HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     bool StartPty();
-    void AppendText(const std::wstring& text);
     void AppendDiagnostic(const wchar_t* text);
     void AppendOutput(const char* data, std::size_t size);
     void DrainOutput();
+    void RenderToEdit();
     std::string EncodeChar(WPARAM ch);
 
     HWND parent_ = nullptr;
@@ -56,6 +100,9 @@ private:
     std::string pending_; // неполный поток UTF-8 (ожидание хвостового кодюинта)
     mutable std::mutex transcriptMu_;
     std::wstring transcript_; // для selftest/диагностики
+    VtScreen screen_; // отрисованный VT-экран (без ANSI-мусора в EDIT)
+    int cols_ = 0;
+    int rows_ = 0;
     LRESULT oldProc_ = 0;
     HFONT font_ = nullptr;
     bool visible_ = false;

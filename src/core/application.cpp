@@ -17,6 +17,8 @@
 #include <memory>
 #include <filesystem>
 #include <vector>
+#include <cwchar>
+#include <functional>
 
 #include "core/log.h"
 #include "core/fonts.h"
@@ -133,6 +135,52 @@ void LoadEditorFont(HINSTANCE instance, std::wstring& fontTempPath)
     Diag::LogLine(L"font: registered beside exe: %s", fontPath.c_str());
 }
 
+struct ClassCount {
+    const wchar_t* className = nullptr;
+    int count = 0;
+};
+
+BOOL CALLBACK CountClassProc(HWND child, LPARAM lParam)
+{
+    auto* data = reinterpret_cast<ClassCount*>(lParam);
+    wchar_t className[128] = {};
+    ::GetClassNameW(child, className, sizeof(className) / sizeof(className[0]));
+    if (std::wcscmp(className, data->className) == 0) {
+        ++data->count;
+    }
+    return TRUE;
+}
+
+int CountChildrenByClass(HWND parent, const wchar_t* className)
+{
+    ClassCount data;
+    data.className = className;
+    ::EnumChildWindows(parent, CountClassProc, reinterpret_cast<LPARAM>(&data));
+    return data.count;
+}
+
+bool PumpUntil(const std::function<bool()>& done, int timeoutMs)
+{
+    const DWORD start = ::GetTickCount();
+    for (;;) {
+        MSG msg{};
+        while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                return false;
+            }
+            ::TranslateMessage(&msg);
+            ::DispatchMessageW(&msg);
+        }
+        if (done()) {
+            return true;
+        }
+        if (::GetTickCount() - start >= static_cast<DWORD>(timeoutMs)) {
+            return done();
+        }
+        ::Sleep(10);
+    }
+}
+
 } // namespace
 
 Application::Application(HINSTANCE instance, int cmdShow)
@@ -246,8 +294,10 @@ bool Application::Initialize()
         [this](const std::filesystem::path& p) { return OpenInEditor(p); });
     if (explorer_ != nullptr) {
         explorer_->SetRoot(std::filesystem::current_path());
-        explorer_->SetVisible(false);
-        Diag::LogLine(L"app: explorer created");
+        // Панель файлов — постоянная левая часть интерфейса, а не
+        // временная вкладка: существует и показана по умолчанию.
+        explorer_->SetVisible(true);
+        Diag::LogLine(L"app: explorer created and visible");
     } else {
         Diag::LogLine(L"app: explorer creation failed");
     }
@@ -438,7 +488,7 @@ void Application::OnCommand(WORD commandId)
         }
         break;
     case ID_VIEW_TOGGLE_EXPLORER:
-        ToggleExplorer();
+        ShowExplorer();
         break;
     case ID_VIEW_TOGGLE_TERMINAL:
         ToggleTerminal();
@@ -657,11 +707,17 @@ void Application::Layout()
 
     if (explorerVisible_ && explorer_) {
         ::MoveWindow(explorer_->Handle(), 0, 0, kExplorerWidth, contentH, TRUE);
+        // Держим панель над редактором, чтобы скрытая/перекрывающаяся
+        // старая панель не перехватывала клики.
+        ::SetWindowPos(explorer_->Handle(), HWND_TOP, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         x = kExplorerWidth;
         w -= kExplorerWidth;
     }
     if (terminalVisible_ && terminal_) {
         ::MoveWindow(terminal_->Handle(), x, contentH - kTerminalHeight, w, kTerminalHeight, TRUE);
+        ::SetWindowPos(terminal_->Handle(), HWND_TOP, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         h -= kTerminalHeight;
         terminal_->ResizeTerminal();
     }
@@ -707,23 +763,30 @@ void Application::LogLayoutState(const wchar_t* reason)
     logChild(L"editor", editor_ ? editor_->Handle() : nullptr);
     logChild(L"explorer", explorer_ ? explorer_->Handle() : nullptr);
     logChild(L"terminal", terminal_ ? terminal_->Handle() : nullptr);
+    if (explorer_) {
+        Diag::LogLine(L"  explorer items=%d visible=%d focused=%d",
+                      explorer_->ItemCount(), explorerVisible_ ? 1 : 0,
+                      explorer_->IsFocused() ? 1 : 0);
+    }
+    if (terminal_) {
+        Diag::LogLine(L"  terminal text=%d visible=%d focused=%d",
+                      terminal_->TextLength(), terminal_->IsVisible() ? 1 : 0,
+                      terminal_->IsFocused() ? 1 : 0);
+    }
     Diag::LogChildren(mainWnd_, reason);
 }
 
-void Application::ToggleExplorer()
+void Application::ShowExplorer()
 {
-    explorerVisible_ = !explorerVisible_;
-    if (explorer_) {
-        explorer_->SetVisible(explorerVisible_);
-        if (explorerVisible_ && explorer_->Handle() != nullptr) {
-            ::SetFocus(explorer_->Handle());
-        }
+    if (!explorer_) {
+        return;
     }
+    explorerVisible_ = true;
+    explorer_->SetVisible(true);
     Layout();
+    const bool focused = explorer_->Focus();
     LogLayoutState(L"explorer");
-    Diag::LogTopLevelWindows(L"explorer");
-    ::RedrawWindow(mainWnd_, nullptr, nullptr,
-                   RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    LogLine(L"app: explorer focus=%d", focused ? 1 : 0);
 }
 
 void Application::ToggleTerminal()
@@ -736,6 +799,10 @@ void Application::ToggleTerminal()
         }
     }
     Layout();
+    if (terminalVisible_ && terminal_) {
+        const bool focused = terminal_->Focus();
+        LogLine(L"app: terminal focus=%d", focused ? 1 : 0);
+    }
     LogLayoutState(L"terminal");
     Diag::LogTopLevelWindows(L"terminal");
     ::RedrawWindow(mainWnd_, nullptr, nullptr,
@@ -753,6 +820,151 @@ bool Application::OpenInEditor(const std::filesystem::path& path)
     ::MessageBoxW(mainWnd_, L"Не удалось открыть файл.", L"Ошибка",
                   MB_OK | MB_ICONERROR);
     return false;
+}
+
+bool Application::RunGuiSmoke()
+{
+    bool ok = true;
+    auto fail = [&ok](const wchar_t* message) {
+        Diag::LogLine(L"gui-smoke: FAIL: %s", message);
+        ok = false;
+    };
+
+    if (mainWnd_ == nullptr) {
+        Diag::LogLine(L"gui-smoke: FAIL: main window is null");
+        return false;
+    }
+
+    if (!::IsWindowVisible(mainWnd_)) {
+        ::ShowWindow(mainWnd_, SW_SHOW);
+        ::UpdateWindow(mainWnd_);
+    }
+    LogLayoutState(L"gui-start");
+
+    // File Explorer: постоянная левая панель, заполненное дерево, фокус.
+    explorerVisible_ = true;
+    if (explorer_) {
+        explorer_->SetVisible(true);
+        Layout();
+        const bool focused = explorer_->Focus();
+        Diag::LogLine(L"gui-smoke: explorer items=%d visible=%d focused=%d",
+                      explorer_->ItemCount(), explorer_->IsVisible() ? 1 : 0,
+                      focused ? 1 : 0);
+        if (explorer_->ItemCount() <= 0) {
+            fail(L"file explorer is empty");
+        }
+        if (!focused && ::GetFocus() != explorer_->Handle()) {
+            fail(L"file explorer focus failed");
+        }
+    } else {
+        fail(L"file explorer is missing");
+    }
+
+    // ровно один Scintilla и один Edit (терминал): дубликатов быть не может.
+    if (CountChildrenByClass(mainWnd_, L"Scintilla") != 1) {
+        fail(L"expected exactly one Scintilla editor");
+    }
+    if (CountChildrenByClass(mainWnd_, L"Edit") != 1) {
+        fail(L"expected exactly one Edit terminal");
+    }
+
+    // Двойной клик по файлу в дереве: должен открыть существующий редактор,
+    // а не создавать новый.
+    if (explorer_ && explorer_->FirstFileItem() != nullptr) {
+        NMITEMACTIVATE activate = {};
+        activate.hdr.code = NM_DBLCLK;
+        activate.hdr.hwndFrom = explorer_->Handle();
+        activate.itemNew = explorer_->FirstFileItem();
+        ::SendMessageW(explorer_->Handle(), WM_NOTIFY,
+                       reinterpret_cast<WPARAM>(explorer_->Handle()),
+                       reinterpret_cast<LPARAM>(&activate));
+        PumpUntil([&] { return !editor_->CurrentPath().empty(); }, 3000);
+        wchar_t title[256] = {};
+        ::GetWindowTextW(mainWnd_, title, sizeof(title) / sizeof(title[0]));
+        Diag::LogLine(L"gui-smoke: title after double-click=%s", title);
+        if (editor_->CurrentPath().empty()) {
+            fail(L"double-click did not open a file in the single editor");
+        }
+    } else {
+        fail(L"file explorer has no file item to double-click");
+    }
+
+    // Терминал: показать/разместить/дать вывести, проверить фокус, клик,
+    // ввод и экран (без ANSI-мусора).
+    terminalVisible_ = true;
+    if (terminal_) {
+        terminal_->SetVisible(true);
+        Layout();
+        PumpUntil([&] { return terminal_->TextLength() > 0; }, 10000);
+        Diag::LogLine(L"gui-smoke: terminal text=%d visible=%d focused=%d",
+                      terminal_->TextLength(), terminal_->IsVisible() ? 1 : 0,
+                      terminal_->IsFocused() ? 1 : 0);
+        if (terminal_->TextLength() <= 0) {
+            fail(L"terminal has no text after showing");
+        }
+        if (!terminal_->IsFocused() && !terminal_->Focus()) {
+            fail(L"terminal focus failed");
+        }
+
+        if (terminal_->Handle() != nullptr) {
+            RECT rc{};
+            ::GetClientRect(terminal_->Handle(), &rc);
+            const LPARAM pos = MAKELPARAM(rc.right / 2, rc.bottom / 2);
+            ::SendMessageW(terminal_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
+            ::SendMessageW(terminal_->Handle(), WM_LBUTTONUP, 0, pos);
+            PumpUntil([&] { return terminal_->IsFocused(); }, 2000);
+            if (!terminal_->IsFocused()) {
+                fail(L"terminal click did not focus EDIT");
+            }
+        }
+
+        const wchar_t marker[] = L"ZQ7";
+        for (wchar_t ch : marker) {
+            ::SendMessageW(terminal_->Handle(), WM_CHAR, ch, 0);
+        }
+        const bool echoed =
+            PumpUntil([&] { return terminal_->ScreenContains(marker); }, 5000);
+        Diag::LogLine(L"gui-smoke: terminal marker echoed=%d", echoed ? 1 : 0);
+        if (!echoed) {
+            fail(L"terminal input/echo not observed");
+        }
+
+        std::wstring tail;
+        terminal_->ScreenTail(tail, 500);
+        Diag::LogLine(L"gui-smoke: terminal screen tail=%s", tail.c_str());
+    }
+
+    // Ресайз: панели не должны перекрываться.
+    RECT rc{};
+    ::GetClientRect(mainWnd_, &rc);
+    const int newW = (rc.right - rc.left) + 120;
+    const int newH = (rc.bottom - rc.top) + 120;
+    ::SetWindowPos(mainWnd_, nullptr, 0, 0, newW, newH, SWP_NOMOVE | SWP_NOACTIVATE);
+    PumpUntil([] { return false; }, 500);
+    LogLayoutState(L"gui-resize");
+
+    if (explorer_ && terminal_ && editor_) {
+        RECT er{}, lr{}, tr{};
+        ::GetWindowRect(explorer_->Handle(), &er);
+        ::GetWindowRect(editor_->Handle(), &lr);
+        ::GetWindowRect(terminal_->Handle(), &tr);
+        if (er.right > lr.left + 2) {
+            fail(L"explorer overlaps editor");
+        }
+        if (lr.bottom > tr.top + 2) {
+            fail(L"editor overlaps terminal");
+        }
+    }
+
+    // ровно одно top-level окно Zero IDE.
+    Diag::TopLevelStats stats{::GetCurrentProcessId(), 0};
+    ::EnumWindows(Diag::LogTopLevelProc, reinterpret_cast<LPARAM>(&stats));
+    if (stats.zeroIdeMainWindows != 1) {
+        fail(L"more than one Zero IDE main window");
+    }
+
+    Diag::LogLine(ok ? L"gui-smoke: PASS" : L"gui-smoke: FAIL");
+    return ok;
 }
 
 } // namespace Giga

@@ -73,6 +73,34 @@ jobs:
           }
           if (Test-Path $log) { Get-Content $log -Tail 120 }
 
+      - name: GUI smoke (layout/focus/terminal input)
+        run: |
+          $exe = Get-ChildItem -Path build -Filter "ZeroIDE.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) {
+            throw "ZeroIDE.exe was not found anywhere under build/!"
+          }
+          $smokeDir = "$env:RUNNER_TEMP\zeroide-gui-smoke"
+          Remove-Item $smokeDir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $smokeDir | Out-Null
+          Copy-Item $exe.FullName $smokeDir
+          $log = Join-Path $smokeDir "ZeroIDE.log"
+
+          $p = Start-Process -FilePath (Join-Path $smokeDir "ZeroIDE.exe") -ArgumentList '--gui-smoke' -PassThru
+          $deadline = (Get-Date).AddSeconds(60)
+          while (-not $p.HasExited -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 250
+          }
+          if (-not $p.HasExited) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            if (Test-Path $log) { Get-Content $log -Tail 400 }
+            throw "gui smoke timed out"
+          }
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path $log) { Get-Content $log -Tail 400 }
+            throw "gui smoke failed with exit code $($p.ExitCode)"
+          }
+          if (Test-Path $log) { Get-Content $log -Tail 200 }
+
       - name: Package Zero IDE
         id: package
         run: |

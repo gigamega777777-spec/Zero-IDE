@@ -56,7 +56,7 @@ private:
     std::unique_ptr<Editor::EditorView> editor_;
     std::unique_ptr<Project::FileExplorer> explorer_;
     std::unique_ptr<Terminal::TerminalView> terminal_;
-    bool explorerVisible_ = false;
+    bool explorerVisible_ = true;
     bool terminalVisible_ = false;
     static constexpr int kExplorerWidth = 240;
     static constexpr int kTerminalHeight = 180;
@@ -94,10 +94,14 @@ private:
 
     // Раскладка: редактор + панель файлов (слева) + терминал (снизу) + строка состояния.
     void Layout();
-    void ToggleExplorer();
+    void ShowExplorer();
     void ToggleTerminal();
     void LogLayoutState(const wchar_t* reason);
     bool OpenInEditor(const std::filesystem::path& path);
+
+    // Диагностический смоук GUI (--gui-smoke): проверяет однократность,
+    // layout, фокус и ввод терминала без ручного запуска.
+    bool RunGuiSmoke();
 };
 
 } // namespace Giga

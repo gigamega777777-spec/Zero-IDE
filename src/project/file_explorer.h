@@ -22,6 +22,10 @@ public:
     bool SetRoot(const std::filesystem::path& root);
     void SetVisible(bool visible);
     bool IsVisible() const noexcept { return visible_; }
+    int ItemCount() const;
+    bool Focus();
+    bool IsFocused() const;
+    HTREEITEM FirstFileItem() const;
 
 private:
     static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
@@ -49,6 +53,7 @@ private:
 
     int folderImage_ = 0;
     int fileImage_ = 1;
+    HTREEITEM firstFile_ = nullptr;
 };
 
 } // namespace Giga::Project

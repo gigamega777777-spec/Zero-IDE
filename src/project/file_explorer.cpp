@@ -1,6 +1,8 @@
 // file_explorer.cpp — реализация дерева файлов (TVM_INSERTITEM + SysTreeView32).
 #include "file_explorer.h"
 
+#include "core/log.h"
+
 #include <commctrl.h>
 
 #include <algorithm>
@@ -67,6 +69,7 @@ bool FileExplorer::SetRoot(const std::filesystem::path& root)
     root_ = std::filesystem::absolute(root_, ec);
     items_.clear();
     expanded_.clear();
+    firstFile_ = nullptr;
     TreeView_DeleteAllItems(tree_);
 
     items_.push_back(root_);
@@ -77,6 +80,7 @@ bool FileExplorer::SetRoot(const std::filesystem::path& root)
     if (rootItem == nullptr) return false;
     PopulateChildren(rootItem, root_);
     TreeView_Expand(tree_, rootItem, TVE_EXPAND);
+    Diag::LogLine(L"explorer: root=%s items=%d", root_.c_str(), ItemCount());
     return true;
 }
 
@@ -89,12 +93,17 @@ void FileExplorer::Init()
 
     tree_ = ::CreateWindowExW(
         0, L"SysTreeView32", L"",
-        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | WS_CLIPSIBLINGS |
-            TVS_HASBUTTONS | TVS_LINESATROOT | TVS_SHOWSELALWAYS | TVS_TRACKSELECT,
+        WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WS_HSCROLL |
+            WS_CLIPSIBLINGS | TVS_HASBUTTONS | TVS_LINESATROOT |
+            TVS_SHOWSELALWAYS | TVS_TRACKSELECT,
         0, 0, 0, 0,
-        parent_, nullptr, inst_, nullptr);
+        parent_, nullptr, inst_, this);
     if (tree_ == nullptr) return;
 
+    // WM_NCCREATE уже был отправлен до SetWindowSubclass, поэтому
+    // userdata выставляем сразу после создания: иначе подкласс не получает
+    // WM_NOTIFY (двойной клик по файлу) и всё обрабатывает родитель.
+    ::SetWindowLongPtrW(tree_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     ::SetWindowSubclass(tree_, &FileExplorer::SubclassProc, 1, 0);
     ::SendMessageW(tree_, WM_SETFONT, reinterpret_cast<WPARAM>(::GetStockObject(DEFAULT_GUI_FONT)), 0);
     ::SendMessageW(tree_, TVM_SETEXTENDEDSTYLE, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
@@ -166,26 +175,56 @@ bool FileExplorer::HandleDoubleClick(NMHDR* nm)
 {
     if (nm->code != NM_DBLCLK) return false;
 
-    // Определяем элемент по позиции курсора (структура уведомления
-    // зависит от версии заголовков, hit-test — стабильный API).
-    POINT pt = {};
-    ::GetCursorPos(&pt);
-    ::ScreenToClient(tree_, &pt);
+    // В NM_DBLCLK уже есть выделенный элемент (NMITEMACTIVATE::itemNew);
+    // повторный hit-test по позиции курсора не нужен и ломается при
+    // синтетическом уведомлении/сдвиге курсора.
+    HTREEITEM item = nullptr;
+    auto* activate = reinterpret_cast<NMITEMACTIVATE*>(nm);
+    if (activate != nullptr) {
+        item = activate->itemNew;
+    }
+    if (item == nullptr) {
+        POINT pt = {};
+        ::GetCursorPos(&pt);
+        ::ScreenToClient(tree_, &pt);
+        TVHITTESTINFO hti = {};
+        hti.pt = pt;
+        TreeView_HitTest(tree_, &hti);
+        item = hti.hItem;
+    }
+    if (item == nullptr) return false;
 
-    TVHITTESTINFO hti = {};
-    hti.pt = pt;
-    TreeView_HitTest(tree_, &hti);
-    if (hti.hItem == nullptr) return false;
-
-    const int idx = ItemData(tree_, hti.hItem);
+    const int idx = ItemData(tree_, item);
     if (idx < 0 || idx >= static_cast<int>(items_.size())) return false;
 
-    std::error_code ec;
-    if (std::filesystem::is_directory(items_[idx], ec)) {
-        return false; // папку раскрывает/сворачивает само дерево
-    }
-    OpenItem(hti.hItem);
+    OpenItem(item);
     return true;
+}
+
+int FileExplorer::ItemCount() const
+{
+    if (tree_ == nullptr) return 0;
+    return static_cast<int>(::SendMessageW(tree_, TVM_GETCOUNT, 0, 0));
+}
+
+HTREEITEM FileExplorer::FirstFileItem() const
+{
+    return firstFile_;
+}
+
+bool FileExplorer::Focus()
+{
+    if (tree_ == nullptr || !::IsWindow(tree_) || !::IsWindowVisible(tree_)) {
+        return false;
+    }
+    ::SetForegroundWindow(parent_);
+    ::SetFocus(tree_);
+    return ::GetFocus() == tree_;
+}
+
+bool FileExplorer::IsFocused() const
+{
+    return tree_ != nullptr && ::GetFocus() == tree_;
 }
 
 void FileExplorer::PopulateChildren(HTREEITEM parentItem, const std::filesystem::path& dir)
@@ -221,6 +260,8 @@ void FileExplorer::PopulateChildren(HTREEITEM parentItem, const std::filesystem:
         }
         if (isDir) {
             PopulateChildren(it, e.path()); // лениво? — рекурсивно (MVP)
+        } else if (firstFile_ == nullptr) {
+            firstFile_ = it;
         }
     }
 }
@@ -238,7 +279,12 @@ void FileExplorer::OpenItem(HTREEITEM item)
 void FileExplorer::SetVisible(bool visible)
 {
     visible_ = visible;
-    if (tree_ != nullptr) ::ShowWindow(tree_, visible ? SW_SHOW : SW_HIDE);
+    if (tree_ != nullptr) {
+        ::ShowWindow(tree_, visible ? SW_SHOW : SW_HIDE);
+    }
+    Diag::LogLine(L"explorer: setVisible=%d items=%d hwnd=%llu",
+                  visible ? 1 : 0, ItemCount(),
+                  static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(tree_)));
 }
 
 } // namespace Giga::Project
