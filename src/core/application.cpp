@@ -416,9 +416,15 @@ LRESULT CALLBACK Application::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         app->OnCommand(static_cast<WORD>(LOWORD(wParam)));
         return 0;
 
-    case WM_NOTIFY:
-        // Уведомления от строки состояния и других контролов.
+    case WM_NOTIFY: {
+        // Уведомления от дочерних контролов: дерево файлов обрабатывает
+        // NM_DBLCLK/NM_CLICK само, остальные (статусная строка и т.п.) игнорируем.
+        NMHDR* nm = reinterpret_cast<NMHDR*>(lParam);
+        if (nm != nullptr && explorer_ != nullptr && nm->hwndFrom == explorer_->Handle()) {
+            return explorer_->HandleNotify(nm);
+        }
         return 0;
+    }
 
     case WM_DESTROY:
         ::PostQuitMessage(0);
@@ -886,6 +892,7 @@ bool Application::RunGuiSmoke()
             const LPARAM pos = MAKELPARAM(pt.x - treeRc.left, pt.y - treeRc.top);
 
             explorer_->Focus();
+            ::SendMessageW(explorer_->Handle(), WM_MOUSEMOVE, 0, pos);
             ::SendMessageW(explorer_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
             ::SendMessageW(explorer_->Handle(), WM_LBUTTONUP, 0, pos);
             PumpUntil([] { return false; }, 50);

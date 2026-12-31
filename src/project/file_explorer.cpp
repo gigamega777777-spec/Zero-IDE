@@ -25,17 +25,28 @@ int ItemData(HWND tree, HTREEITEM item)
 }
 
 // Вставка элемента в дерево. Возвращает HTREEITEM или nullptr.
+// Если индекс иконки невалиден (например, список иконок пуст), повторяем
+// вставку без иконки: пустой список иконок не должен ломать построение дерева.
 HTREEITEM InsertItem(HWND tree, HTREEITEM parent, const std::wstring& text, int lParam, int image)
 {
     TVITEMW tvi = {};
     tvi.mask = TVIF_TEXT | TVIF_PARAM | TVIF_IMAGE;
     tvi.pszText = const_cast<wchar_t*>(text.c_str());
     tvi.cchTextMax = static_cast<int>(std::wcslen(text.c_str()));
-    tvi.iImage = image;
     tvi.lParam = static_cast<LPARAM>(lParam);
-    return reinterpret_cast<HTREEITEM>(
-        ::SendMessageW(tree, TVM_INSERTITEM, reinterpret_cast<WPARAM>(parent),
-                       reinterpret_cast<LPARAM>(&tvi)));
+
+    auto send = [&](int img) {
+        tvi.iImage = img;
+        return reinterpret_cast<HTREEITEM>(
+            ::SendMessageW(tree, TVM_INSERTITEM, reinterpret_cast<WPARAM>(parent),
+                           reinterpret_cast<LPARAM>(&tvi)));
+    };
+
+    HTREEITEM item = send(image);
+    if (item == nullptr && image != -1) {
+        item = send(-1);
+    }
+    return item;
 }
 
 } // namespace
@@ -74,15 +85,35 @@ bool FileExplorer::SetRoot(const std::filesystem::path& root)
 
     items_.push_back(root_);
     expanded_.push_back(false);
-    HTREEITEM rootItem = InsertItem(tree_, TVI_ROOT,
-        root_.filename().empty() ? root_.wstring() : root_.filename().wstring(),
-        kRootIndex, folderImage_);
-    if (rootItem == nullptr) return false;
+    const std::wstring rootText =
+        root_.filename().empty() ? root_.wstring() : root_.filename().wstring();
+    Diag::LogLine(L"explorer: SetRoot start root=%s tree=%llu folderIcon=%d",
+                  root_.c_str(),
+                  static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(tree_)),
+                  folderImage_);
+    HTREEITEM rootItem = InsertItem(tree_, TVI_ROOT, rootText, kRootIndex, folderImage_);
+    if (rootItem == nullptr) {
+        // Индекс иконки мог быть невалидным (пустой ImageList) — повторяем без иконки.
+        rootItem = InsertItem(tree_, TVI_ROOT, rootText, kRootIndex, -1);
+    }
+    if (rootItem == nullptr) {
+        // На части версий/common controls корень вставляется с NULL-родителем.
+        rootItem = InsertItem(tree_, nullptr, rootText, kRootIndex, -1);
+    }
+    if (rootItem == nullptr) {
+        Diag::LogLine(L"explorer: root insert failed entries=%d count=%d",
+                      static_cast<int>(items_.size()), ItemCount());
+        return false;
+    }
     rootItem_ = rootItem;
     PopulateChildren(rootItem, root_);
     TreeView_Expand(tree_, rootItem, TVE_EXPAND);
     firstFile_ = FindDirectFile(rootItem_);
-    Diag::LogLine(L"explorer: root=%s items=%d", root_.c_str(), ItemCount());
+    Diag::LogLine(L"explorer: root=%s rootItem=%llu entries=%d count=%d firstFile=%llu",
+                  root_.c_str(),
+                  static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(rootItem)),
+                  static_cast<int>(items_.size()), ItemCount(),
+                  static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(firstFile_)));
     return true;
 }
 
@@ -119,7 +150,15 @@ void FileExplorer::CreateImageList()
 
     // Создаём список изображений 16x16 с поддержкой альфа-канала.
     imageList_ = ::ImageList_Create(16, 16, ILC_COLOR32 | ILC_MASK, 2, 2);
-    if (imageList_ == nullptr) return;
+    if (imageList_ == nullptr) {
+        Diag::LogLine(L"explorer: ImageList_Create failed");
+        return;
+    }
+
+    // Индексы иконок: -1 означает «без иконки». Пустой/неудачный список
+    // иконок не должен делать TVM_INSERTITEM неуспешным.
+    folderImage_ = -1;
+    fileImage_ = -1;
 
     // Иконка папки.
     SHFILEINFOW sfi = {};
@@ -140,6 +179,9 @@ void FileExplorer::CreateImageList()
     // Подвязываем список к дереву (TVSIL_STATE для иконок состояний).
     ::SendMessageW(tree_, TVM_SETIMAGELIST, static_cast<WPARAM>(TVSIL_NORMAL),
                    reinterpret_cast<LPARAM>(imageList_));
+    Diag::LogLine(L"explorer: images list=%llu folder=%d file=%d",
+                  static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(imageList_)),
+                  folderImage_, fileImage_);
 }
 
 LRESULT CALLBACK FileExplorer::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
@@ -171,6 +213,12 @@ LRESULT CALLBACK FileExplorer::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
         break;
     }
     return ::DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT FileExplorer::HandleNotify(NMHDR* nm)
+{
+    if (nm == nullptr) return 0;
+    return HandleMsg(nm->hwndFrom, nm->code, 0, reinterpret_cast<LPARAM>(nm));
 }
 
 bool FileExplorer::HandleDoubleClick(NMHDR* nm)

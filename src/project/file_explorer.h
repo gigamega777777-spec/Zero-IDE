@@ -27,6 +27,9 @@ public:
     bool IsFocused() const;
     HTREEITEM FirstFileItem() const;
 
+    // Доставка уведомлений дерева от родительского окна (Application::WndProc).
+    LRESULT HandleNotify(NMHDR* nm);
+
 private:
     static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                         DWORD_PTR uIdSubclass, DWORD_PTR dwRefData);
@@ -52,8 +55,8 @@ private:
     // Флаги «уже раскрыт/заполнен» по индексу.
     std::vector<bool> expanded_;
 
-    int folderImage_ = 0;
-    int fileImage_ = 1;
+    int folderImage_ = -1;
+    int fileImage_ = -1;
     HTREEITEM rootItem_ = nullptr;
     HTREEITEM firstFile_ = nullptr;
 };
