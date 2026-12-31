@@ -420,8 +420,9 @@ LRESULT CALLBACK Application::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         // Уведомления от дочерних контролов: дерево файлов обрабатывает
         // NM_DBLCLK/NM_CLICK само, остальные (статусная строка и т.п.) игнорируем.
         NMHDR* nm = reinterpret_cast<NMHDR*>(lParam);
-        if (nm != nullptr && explorer_ != nullptr && nm->hwndFrom == explorer_->Handle()) {
-            return explorer_->HandleNotify(nm);
+        if (nm != nullptr && app->explorer_ != nullptr &&
+            nm->hwndFrom == app->explorer_->Handle()) {
+            return app->explorer_->HandleNotify(nm);
         }
         return 0;
     }
