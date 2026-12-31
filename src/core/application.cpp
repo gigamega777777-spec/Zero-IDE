@@ -848,6 +848,49 @@ bool Application::RunGuiSmoke()
         ok = false;
     };
 
+    // Реальный ввод мыши/клавиатуры через SendInput: так проверяется
+    // системный маршрут, а не только SendMessage в контрол. Если окно не
+    // получило фокус, тест использует синтетический путь и пишет об этом в лог.
+    auto SendLeftClick = [](POINT screenPt) -> bool {
+        INPUT in[2] = {};
+        in[0].type = INPUT_MOUSE;
+        in[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+        in[1].type = INPUT_MOUSE;
+        in[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+        return ::SendInput(2, in, sizeof(INPUT)) == 2;
+    };
+    auto SendUnicodeText = [](const wchar_t* text) -> bool {
+        std::vector<INPUT> inputs;
+        for (const wchar_t* p = text; *p != L'\0'; ++p) {
+            INPUT down{};
+            down.type = INPUT_KEYBOARD;
+            down.ki.wScan = *p;
+            down.ki.dwFlags = KEYEVENTF_UNICODE;
+            INPUT up = down;
+            up.ki.dwFlags |= KEYEVENTF_KEYUP;
+            inputs.push_back(down);
+            inputs.push_back(up);
+        }
+        if (inputs.empty()) return false;
+        return ::SendInput(static_cast<UINT>(inputs.size()), inputs.data(),
+                           sizeof(INPUT)) == inputs.size();
+    };
+    auto SetForegroundBestEffort = [](HWND hwnd) -> bool {
+        ::SetForegroundWindow(hwnd);
+        if (::GetForegroundWindow() == hwnd) return true;
+        const DWORD fgThread =
+            ::GetWindowThreadProcessId(::GetForegroundWindow(), nullptr);
+        const DWORD myThread = ::GetCurrentThreadId();
+        if (fgThread != 0 && fgThread != myThread) {
+            ::AttachThreadInput(myThread, fgThread, TRUE);
+            const bool attached = ::SetForegroundWindow(hwnd) != 0;
+            ::AttachThreadInput(myThread, fgThread, FALSE);
+            if (::GetForegroundWindow() == hwnd) return true;
+            return attached;
+        }
+        return ::GetForegroundWindow() == hwnd;
+    };
+
     if (mainWnd_ == nullptr) {
         Diag::LogLine(L"gui-smoke: FAIL: main window is null");
         return false;
@@ -896,11 +939,14 @@ bool Application::RunGuiSmoke()
     }
 
     // Двойной клик по файлу в дереве: должен открыть существующий редактор,
-    // а не создавать новый. Шлём mouse-сообщения по прямоугольнику первого
-    // файла; дерево обычно порождает NM_DBLCLK родителю, Application прокидывает
-    // его в FileExplorer. Если синтетические сообщения не породили уведомление
-    // (зависит от версии common controls), повторяем его напрямую в том же
-    // обработчике — проверяется маршрут родитель->FileExplorer.
+    // а не создавать новый. Сначала реальный ввод мыши через SendInput: дерево
+    // должно само сгенерировать NM_DBLCLK родителю, Application прокидывает
+    // его в FileExplorer. Если системное двойное нажатие не доставлено
+    // (например, окно не стало фоновым), повторяем синтетические сообщения
+    // и затем прямое NM_DBLCLK тому же обработчику — проверяется маршрут
+    // родитель->FileExplorer.
+    bool realDoubleClickOpened = false;
+    bool syntheticDoubleClickSent = false;
     if (explorer_ && explorer_->FirstFileItem() != nullptr) {
         HTREEITEM fileItem = explorer_->FirstFileItem();
         RECT itemRect{};
@@ -919,18 +965,44 @@ bool Application::RunGuiSmoke()
             const LPARAM pos = MAKELPARAM(pt.x - treeRc.left, pt.y - treeRc.top);
 
             explorer_->Focus();
-            ::SendMessageW(explorer_->Handle(), WM_MOUSEMOVE, 0, pos);
-            ::SendMessageW(explorer_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
-            ::SendMessageW(explorer_->Handle(), WM_LBUTTONUP, 0, pos);
-            PumpUntil([] { return false; }, 50);
-            ::SendMessageW(explorer_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
-            ::SendMessageW(explorer_->Handle(), WM_LBUTTONDBLCLK, MK_LBUTTON, pos);
-            ::SendMessageW(explorer_->Handle(), WM_LBUTTONUP, 0, pos);
+            SetForegroundBestEffort(mainWnd_);
+            ::Sleep(60);
+            const bool click1 = SendLeftClick(pt);
+            ::Sleep(120);
+            const bool click2 = SendLeftClick(pt);
+            Diag::LogLine(L"gui-smoke: real mouse double-click send1=%d send2=%d",
+                          click1 ? 1 : 0, click2 ? 1 : 0);
+            if (click1 && click2) {
+                PumpUntil([&] { return !editor_->CurrentPath().empty(); }, 3000);
+                realDoubleClickOpened = !editor_->CurrentPath().empty();
+            }
         }
-        PumpUntil([&] { return !editor_->CurrentPath().empty(); }, 3000);
         if (editor_->CurrentPath().empty()) {
-            // Резервный путь: прямое NM_DBLCLK родителю (тот же обработчик,
-            // что получил бы от дерева), курсор уже над файлом.
+            // Резервный путь: синтетические mouse-сообщения по дереву. Затем,
+            // если они не породили NM_DBLCLK, прямое уведомление родителю —
+            // тот же обработчик, что получил бы от дерева.
+            if (rectOk && itemRect.right > itemRect.left && itemRect.bottom > itemRect.top) {
+                POINT pt{(itemRect.left + itemRect.right) / 2,
+                         (itemRect.top + itemRect.bottom) / 2};
+                ::ClientToScreen(explorer_->Handle(), &pt);
+                RECT treeRc{};
+                ::GetClientRect(explorer_->Handle(), &treeRc);
+                const LPARAM pos = MAKELPARAM(pt.x - treeRc.left, pt.y - treeRc.top);
+
+                explorer_->Focus();
+                ::SendMessageW(explorer_->Handle(), WM_MOUSEMOVE, 0, pos);
+                ::SendMessageW(explorer_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
+                ::SendMessageW(explorer_->Handle(), WM_LBUTTONUP, 0, pos);
+                ::SendMessageW(explorer_->Handle(), WM_MOUSEMOVE, 0, pos);
+                ::SendMessageW(explorer_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
+                ::SendMessageW(explorer_->Handle(), WM_LBUTTONDBLCLK, MK_LBUTTON, pos);
+                ::SendMessageW(explorer_->Handle(), WM_LBUTTONUP, 0, pos);
+                syntheticDoubleClickSent = true;
+            }
+            PumpUntil([&] { return !editor_->CurrentPath().empty(); }, 3000);
+        }
+        if (editor_->CurrentPath().empty()) {
+            // Последний резерв: прямое NM_DBLCLK родителю (тот же обработчик).
             NMHDR nm = {};
             nm.hwndFrom = explorer_->Handle();
             nm.code = NM_DBLCLK;
@@ -943,7 +1015,10 @@ bool Application::RunGuiSmoke()
         }
         wchar_t title[256] = {};
         ::GetWindowTextW(mainWnd_, title, sizeof(title) / sizeof(title[0]));
-        Diag::LogLine(L"gui-smoke: title after double-click=%s", title);
+        Diag::LogLine(L"gui-smoke: title after double-click=%s realOpened=%d syntheticSent=%d path=%s",
+                      title, realDoubleClickOpened ? 1 : 0,
+                      syntheticDoubleClickSent ? 1 : 0,
+                      editor_->CurrentPath().c_str());
         if (editor_->CurrentPath().empty()) {
             fail(L"double-click did not open a file in the single editor");
         }
@@ -971,22 +1046,53 @@ bool Application::RunGuiSmoke()
         if (terminal_->Handle() != nullptr) {
             RECT rc{};
             ::GetClientRect(terminal_->Handle(), &rc);
-            const LPARAM pos = MAKELPARAM(rc.right / 2, rc.bottom / 2);
-            ::SendMessageW(terminal_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
-            ::SendMessageW(terminal_->Handle(), WM_LBUTTONUP, 0, pos);
-            PumpUntil([&] { return terminal_->IsFocused(); }, 2000);
-            if (!terminal_->IsFocused()) {
+            POINT tp{(rc.right / 2), (rc.bottom / 2)};
+            ::ClientToScreen(terminal_->Handle(), &tp);
+
+            // Убираем фокус, чтобы проверить именно клик, а не предварительный Focus().
+            ::SetFocus(mainWnd_);
+            const bool focusedBefore = terminal_->IsFocused();
+            SetForegroundBestEffort(mainWnd_);
+            ::SetCursorPos(tp.x, tp.y);
+            ::Sleep(60);
+            const bool clickSent = SendLeftClick(tp);
+            PumpUntil([&] { return ::GetFocus() == terminal_->Handle(); }, 2000);
+            const bool realFocused = ::GetFocus() == terminal_->Handle();
+            if (!realFocused && clickSent) {
+                // То же кликовое сообщение напрямую в EDIT: проверяет
+                // подкласс терминала, если системная доставка не сработала.
+                const LPARAM pos = MAKELPARAM(rc.right / 2, rc.bottom / 2);
+                ::SendMessageW(terminal_->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, pos);
+                ::SendMessageW(terminal_->Handle(), WM_LBUTTONUP, 0, pos);
+                PumpUntil([&] { return ::GetFocus() == terminal_->Handle(); }, 2000);
+            }
+            const bool focused = ::GetFocus() == terminal_->Handle();
+            Diag::LogLine(L"gui-smoke: terminal click focus before=%d realSend=%d real=%d synthetic=%d",
+                          focusedBefore ? 1 : 0, clickSent ? 1 : 0,
+                          realFocused ? 1 : 0,
+                          (!realFocused && focused) ? 1 : 0);
+            if (!focused) {
                 fail(L"terminal click did not focus EDIT");
             }
         }
 
         const wchar_t marker[] = L"ZQ7";
-        for (wchar_t ch : marker) {
-            ::SendMessageW(terminal_->Handle(), WM_CHAR, ch, 0);
-        }
-        const bool echoed =
+        const bool foregroundOk = SetForegroundBestEffort(mainWnd_);
+        const bool realSent = foregroundOk && SendUnicodeText(marker);
+        const bool realEchoed = realSent &&
             PumpUntil([&] { return terminal_->ScreenContains(marker); }, 5000);
-        Diag::LogLine(L"gui-smoke: terminal marker echoed=%d", echoed ? 1 : 0);
+        bool syntheticEchoed = false;
+        if (!realEchoed) {
+            for (wchar_t ch : marker) {
+                ::SendMessageW(terminal_->Handle(), WM_CHAR, ch, 0);
+            }
+            syntheticEchoed =
+                PumpUntil([&] { return terminal_->ScreenContains(marker); }, 5000);
+        }
+        const bool echoed = realEchoed || syntheticEchoed;
+        Diag::LogLine(L"gui-smoke: terminal marker echoed=%d real=%d synthetic=%d foreground=%d",
+                      echoed ? 1 : 0, realEchoed ? 1 : 0,
+                      syntheticEchoed ? 1 : 0, foregroundOk ? 1 : 0);
         if (!echoed) {
             fail(L"terminal input/echo not observed");
         }
@@ -995,6 +1101,36 @@ bool Application::RunGuiSmoke()
         terminal_->ScreenTail(tail, 500);
         Diag::LogLine(L"gui-smoke: terminal screen tail=%s", tail.c_str());
     }
+
+    // Повторное открытие/закрытие терминала и повторный показ File Explorer:
+    // не должно появлять дубликатов и терять текст/элементы дерева.
+    for (int i = 0; i < 2; ++i) {
+        ToggleTerminal();
+        if (CountChildrenByClass(mainWnd_, L"Edit") != 1) {
+            fail(L"duplicate terminal after toggle");
+        }
+        if (terminal_ && terminal_->TextLength() <= 0) {
+            fail(L"terminal text lost after toggle");
+        }
+        ShowExplorer();
+        if (CountChildrenByClass(mainWnd_, L"SysTreeView32") != 1) {
+            fail(L"duplicate file tree after ShowExplorer");
+        }
+        if (CountChildrenByClass(mainWnd_, L"Scintilla") != 1) {
+            fail(L"duplicate editor after ShowExplorer");
+        }
+        if (explorer_ && explorer_->ItemCount() <= 0) {
+            fail(L"explorer items lost after ShowExplorer");
+        }
+        if (terminal_ && terminal_->TextLength() <= 0) {
+            fail(L"terminal text lost after ShowExplorer");
+        }
+        Diag::LogLine(L"gui-smoke: repeat cycle %d edits=%d treeItems=%d terminalText=%d",
+                      i + 1, CountChildrenByClass(mainWnd_, L"Edit"),
+                      explorer_ ? explorer_->ItemCount() : -1,
+                      terminal_ ? terminal_->TextLength() : -1);
+    }
+    if (terminal_) terminal_->Focus();
 
     // Ресайз: панели не должны перекрываться.
     RECT rc{};
@@ -1016,6 +1152,32 @@ bool Application::RunGuiSmoke()
         if (lr.bottom > tr.top + 2) {
             fail(L"editor overlaps terminal");
         }
+    }
+
+    if (terminal_) {
+        std::wstring tailAfter;
+        terminal_->ScreenTail(tailAfter, 500);
+        Diag::LogLine(L"gui-smoke: terminal after resize text=%d visible=%d focused=%d tail=%s",
+                      terminal_->TextLength(), terminal_->IsVisible() ? 1 : 0,
+                      terminal_->IsFocused() ? 1 : 0, tailAfter.c_str());
+        if (!terminal_->IsFocused()) {
+            fail(L"terminal focus lost after resize");
+        }
+        if (terminal_->TextLength() <= 0) {
+            fail(L"terminal text lost after resize");
+        }
+        if (tailAfter.find(L"ZQ7") == std::wstring::npos) {
+            fail(L"terminal screen lost marker after resize");
+        }
+    }
+
+    // После повторных открытий/закрытий и ресайза не должно остаться
+    // дубликатов редактора/терминала/дерева.
+    if (CountChildrenByClass(mainWnd_, L"Scintilla") != 1) {
+        fail(L"more than one Scintilla after repeat toggles/resize");
+    }
+    if (CountChildrenByClass(mainWnd_, L"Edit") != 1) {
+        fail(L"more than one Edit after repeat toggles/resize");
     }
 
     // ровно одно top-level окно Zero IDE.
