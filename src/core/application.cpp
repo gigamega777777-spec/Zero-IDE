@@ -965,12 +965,16 @@ bool Application::RunGuiSmoke()
             const LPARAM pos = MAKELPARAM(pt.x - treeRc.left, pt.y - treeRc.top);
 
             explorer_->Focus();
-            SetForegroundBestEffort(mainWnd_);
+            const bool foregroundOk = SetForegroundBestEffort(mainWnd_);
+            ::SetFocus(mainWnd_);
+            explorer_->Focus();
             ::Sleep(60);
             const bool click1 = SendLeftClick(pt);
             ::Sleep(120);
             const bool click2 = SendLeftClick(pt);
-            Diag::LogLine(L"gui-smoke: real mouse double-click send1=%d send2=%d",
+            Diag::LogLine(L"gui-smoke: real mouse double-click foreground=%d explorerFocused=%d send1=%d send2=%d",
+                          foregroundOk ? 1 : 0,
+                          ::GetFocus() == explorer_->Handle() ? 1 : 0,
                           click1 ? 1 : 0, click2 ? 1 : 0);
             if (click1 && click2) {
                 PumpUntil([&] { return !editor_->CurrentPath().empty(); }, 3000);
