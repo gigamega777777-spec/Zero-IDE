@@ -62,7 +62,13 @@ bool RunSelfTest(Giga::Application& app)
         host = L"ZERO_SELFTEST_HOST";
     }
     const std::wstring command = L"echo $env:COMPUTERNAME";
-    auto found = [&] { return app.TerminalContainsSanitized(host.c_str()); };
+    // Сначала смотрим сырой транскрипт ConPTY: имя хоста там есть, даже если
+    // PSReadLine перерисовывает строку курсорными последовательностями и
+    // экранный буфер временно его перезаписывает. Потом — экранный буфер.
+    auto found = [&] {
+        return app.TerminalContains(host.c_str()) ||
+               app.TerminalContainsSanitized(host.c_str());
+    };
 
     bool ok = false;
     const wchar_t* terminators[] = { L"\r", L"\n", L"\r\n" };
