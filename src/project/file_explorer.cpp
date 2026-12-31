@@ -205,9 +205,9 @@ HTREEITEM FileExplorer::FindDirectFile(HTREEITEM parent)
 {
     if (tree_ == nullptr) return nullptr;
     std::error_code ec;
-    for (HTREEITEM item = ::TreeView_GetChild(tree_, parent);
+    for (HTREEITEM item = TreeView_GetChild(tree_, parent);
          item != nullptr;
-         item = ::TreeView_GetNextItem(tree_, item, TVGN_NEXT)) {
+         item = TreeView_GetNextItem(tree_, item, TVGN_NEXT)) {
         const int idx = ItemData(tree_, item);
         if (idx >= 0 && idx < static_cast<int>(items_.size()) &&
             !std::filesystem::is_directory(items_[idx], ec)) {

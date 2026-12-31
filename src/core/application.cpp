@@ -875,7 +875,7 @@ bool Application::RunGuiSmoke()
     if (explorer_ && explorer_->FirstFileItem() != nullptr) {
         HTREEITEM fileItem = explorer_->FirstFileItem();
         RECT itemRect{};
-        if (::TreeView_GetItemRect(explorer_->Handle(), fileItem, &itemRect, TVIR_BOUNDS)) {
+        if (TreeView_GetItemRect(explorer_->Handle(), fileItem, &itemRect, TVIR_BOUNDS)) {
             POINT pt{(itemRect.left + itemRect.right) / 2,
                      (itemRect.top + itemRect.bottom) / 2};
             ::ClientToScreen(explorer_->Handle(), &pt);
