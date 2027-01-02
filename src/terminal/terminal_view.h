@@ -14,41 +14,6 @@
 
 namespace Giga::Terminal {
 
-// Минимальный VT-экран: конвертирует поток ANSI/VT из ConPTY в текст,
-// который можно показать в EDIT. Поддерживает печать, переносы, курсор,
-// стирание строк/экрана и базовые CSI-последовательности. Цвета/полноэкранные
-// TUIs не эмулируются — это сознательное ограничение минималистичного клиента.
-class VtScreen {
-public:
-    static constexpr int kMaxCols = 400;
-    static constexpr int kMaxRows = 200;
-
-    VtScreen();
-
-    void SetSize(int cols, int rows);
-    void Feed(const std::wstring& text);
-    void Render(std::wstring& out) const;
-    void RenderTail(std::wstring& out, std::size_t maxChars) const;
-
-private:
-    void Put(wchar_t ch);
-    void Newline();
-    void ScrollUp();
-    void HandleEscape(const std::wstring& text, std::size_t& i);
-    void HandleCsi(const std::wstring& text, std::size_t& i);
-    void ApplyCsi(bool privateMode, const std::vector<int>& params, wchar_t final);
-    void EraseDisplay(int mode);
-    void EraseLine(int mode);
-    static int Arg(const std::vector<int>& params, int index, int defaultValue);
-    static int Clamp(int value, int low, int high);
-
-    int cols_ = 120;
-    int rows_ = 30;
-    std::vector<wchar_t> cells_;
-    int curRow_ = 0;
-    int curCol_ = 0;
-};
-
 class TerminalView {
 public:
     TerminalView(HWND parent, HINSTANCE inst);
@@ -73,7 +38,7 @@ public:
     // Пересчёт размеров в символы и ResizePseudoConsole.
     void ResizeTerminal();
 
-    // Диагностика/смоук: текст в EDIT и содержимое VT-экрана.
+    // Диагностика/смоук: текст в EDIT и содержимое вывода.
     int TextLength() const;
     bool ScreenContains(const wchar_t* needle) const;
     void ScreenTail(std::wstring& out, std::size_t maxChars) const;
@@ -82,7 +47,7 @@ public:
 
 private:
     static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
-                                        DWORD_PTR, DWORD_PTR);
+                                         DWORD_PTR, DWORD_PTR);
     LRESULT HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     bool StartPty();
@@ -100,7 +65,7 @@ private:
     std::string pending_; // неполный поток UTF-8 (ожидание хвостового кодюинта)
     mutable std::mutex transcriptMu_;
     std::wstring transcript_; // для selftest/диагностики
-    VtScreen screen_; // отрисованный VT-экран (без ANSI-мусора в EDIT)
+    std::wstring outputText_; // накопленный вывод (ANSI убран, простой текст)
     int cols_ = 0;
     int rows_ = 0;
     LRESULT oldProc_ = 0;
@@ -110,8 +75,12 @@ private:
     std::atomic<unsigned long long> outputBytes_{0};
     bool watchdogStarted_ = false;
     int watchdogAttempts_ = 0;
+    wchar_t pendingEcho_ = 0;
+    unsigned long long echoOutputBytes_ = 0;
     static constexpr UINT_PTR kWatchdogTimer = 1;
+    static constexpr UINT_PTR kEchoTimer = 2;
     static constexpr UINT kWatchdogMs = 8000;
+    static constexpr UINT kEchoMs = 300;
 
     static constexpr UINT WM_TERM_DATA = WM_APP + 1;
 };

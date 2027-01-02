@@ -11,6 +11,7 @@
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <strsafe.h>
 
 #include <string>
@@ -456,6 +457,9 @@ void Application::OnCommand(WORD commandId)
     case ID_FILE_OPEN:
         OnFileOpen();
         break;
+    case ID_FILE_OPEN_FOLDER:
+        OnFileOpenFolder();
+        break;
     case ID_FILE_SAVE:
         OnFileSave();
         break;
@@ -585,8 +589,31 @@ void Application::OnFileOpen()
     }
 }
 
-void Application::OnFileSave()
+void Application::OnFileOpenFolder()
 {
+    BROWSEINFOW bi = {};
+    bi.hwndOwner = mainWnd_;
+    bi.lpszTitle = L"Выберите корень проекта";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_USENEWUI;
+    LPITEMIDLIST pidl = ::SHBrowseForFolderW(&bi);
+    if (pidl == nullptr) {
+        return;
+    }
+    wchar_t path[MAX_PATH] = {};
+    if (::SHGetPathFromIDListW(pidl, path)) {
+        std::filesystem::path folder(path);
+        if (::GetFileAttributesW(folder.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            if (explorer_) {
+                const bool ok = explorer_->SetRoot(folder);
+                LogLine(L"app: open folder root=%s ok=%d items=%d",
+                        folder.c_str(), ok ? 1 : 0, explorer_->ItemCount());
+                ShowExplorer();
+            }
+            UpdateStatusBar();
+        }
+    }
+    ::CoTaskMemFree(pidl);
+}
     if (!editor_) {
         return;
     }
@@ -807,7 +834,18 @@ void Application::ShowExplorer()
     Diag::LogLine(L"app: explorer focus=%d", focused ? 1 : 0);
 }
 
-void Application::ToggleTerminal()
+void Application::OpenFolder(const std::filesystem::path& path)
+{
+    if (!explorer_) return;
+    if (::GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    const bool ok = explorer_->SetRoot(path);
+    explorerVisible_ = true;
+    explorer_->SetVisible(true);
+    Layout();
+    explorer_->Focus();
+    LogLine(L"app: open folder root=%s ok=%d items=%d", path.c_str(), ok ? 1 : 0,
+            explorer_->ItemCount());
+}
 {
     terminalVisible_ = !terminalVisible_;
     if (terminal_) {

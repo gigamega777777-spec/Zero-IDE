@@ -85,6 +85,7 @@ private:
     // Файловые операции.
     void OnFileNew();
     void OnFileOpen();
+    void OnFileOpenFolder();
     void OnFileSave();
     void OnFileSaveAs();
     void OnFileExit();
@@ -100,6 +101,7 @@ private:
     void Layout();
     void ShowExplorer();
     void ToggleTerminal();
+    bool OpenFolder(const std::filesystem::path& path);
     void LogLayoutState(const wchar_t* reason);
     bool OpenInEditor(const std::filesystem::path& path);
 };

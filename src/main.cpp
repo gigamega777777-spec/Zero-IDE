@@ -140,5 +140,23 @@ int WINAPI wWinMain(HINSTANCE hInstance,
         return 1;
     }
 
+    // Если в командной строке передан путь к папке — открываем её как корень
+    // проекта в File Explorer (чтобы дерево не показывало всегда корень Zero IDE).
+    int argc = 0;
+    LPWSTR* argv = ::CommandLineToArgvW(pCmdLine, &argc);
+    if (argv != nullptr) {
+        for (int i = 0; i < argc; ++i) {
+            std::wstring arg = argv[i];
+            if (arg.rfind(L"--", 0) == 0) continue;
+            if (::GetFileAttributesW(arg.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                DWORD attr = ::GetFileAttributesW(arg.c_str());
+                if (attr & FILE_ATTRIBUTE_DIRECTORY) {
+                    app.OpenFolder(arg);
+                }
+            }
+        }
+        ::LocalFree(argv);
+    }
+
     return app.Run();
 }

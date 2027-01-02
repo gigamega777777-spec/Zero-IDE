@@ -11,6 +11,7 @@
 // Команды меню File
 #define ID_FILE_NEW           40001
 #define ID_FILE_OPEN          40002
+#define ID_FILE_OPEN_FOLDER   40006
 #define ID_FILE_SAVE          40003
 #define ID_FILE_SAVE_AS       40004
 #define ID_FILE_EXIT          40005
