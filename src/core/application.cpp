@@ -849,6 +849,8 @@ void Application::OpenFolder(const std::filesystem::path& path)
     Diag::LogLine(L"app: open folder root=%s ok=%d items=%d", path.c_str(), ok ? 1 : 0,
             explorer_->ItemCount());
 }
+
+void Application::ToggleTerminal()
 {
     terminalVisible_ = !terminalVisible_;
     if (terminal_) {

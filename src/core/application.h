@@ -99,7 +99,7 @@ private:
 
     // Раскладка: редактор + панель файлов (слева) + терминал (снизу) + строка состояния.
     void Layout();
-    bool OpenFolder(const std::filesystem::path& path);
+    void OpenFolder(const std::filesystem::path& path);
     void ShowExplorer();
     void ToggleTerminal();
     void LogLayoutState(const wchar_t* reason);
