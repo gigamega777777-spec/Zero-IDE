@@ -605,7 +605,7 @@ void Application::OnFileOpenFolder()
         if (::GetFileAttributesW(folder.c_str()) != INVALID_FILE_ATTRIBUTES) {
             if (explorer_) {
                 const bool ok = explorer_->SetRoot(folder);
-                LogLine(L"app: open folder root=%s ok=%d items=%d",
+                Diag::LogLine(L"app: open folder root=%s ok=%d items=%d",
                         folder.c_str(), ok ? 1 : 0, explorer_->ItemCount());
                 ShowExplorer();
             }
@@ -843,7 +843,7 @@ void Application::OpenFolder(const std::filesystem::path& path)
     explorer_->SetVisible(true);
     Layout();
     explorer_->Focus();
-    LogLine(L"app: open folder root=%s ok=%d items=%d", path.c_str(), ok ? 1 : 0,
+    Diag::LogLine(L"app: open folder root=%s ok=%d items=%d", path.c_str(), ok ? 1 : 0,
             explorer_->ItemCount());
 }
 {

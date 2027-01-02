@@ -61,7 +61,7 @@ private:
     HINSTANCE inst_ = nullptr;
     HWND edit_ = nullptr;
     PtySession pty_;
-    std::mutex mu_;
+    mutable std::mutex mu_;
     std::string pending_; // неполный поток UTF-8 (ожидание хвостового кодюинта)
     mutable std::mutex transcriptMu_;
     std::wstring transcript_; // для selftest/диагностики
