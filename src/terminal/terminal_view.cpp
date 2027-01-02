@@ -88,6 +88,8 @@ std::wstring StripAnsiSequences(const std::wstring& text)
     return out;
 }
 
+} // namespace
+
 // Инкрементально убирает ANSI-последовательности, не разрывая их на границе чанков.
 std::wstring TerminalView::StripAnsiIncremental(const std::wstring& in)
 {
@@ -158,8 +160,6 @@ std::wstring TerminalView::StripAnsiIncremental(const std::wstring& in)
     }
     return out;
 }
-
-} // namespace
 
 TerminalView::TerminalView(HWND parent, HINSTANCE inst)
     : parent_(parent), inst_(inst)
