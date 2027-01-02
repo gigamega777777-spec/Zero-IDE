@@ -51,6 +51,9 @@ public:
     // layout, фокус и ввод терминала без ручного запуска.
     bool RunGuiSmoke();
 
+    // Открыть папку как корень в File Explorer (если доступна).
+    void OpenFolder(const std::filesystem::path& path);
+
 private:
     HINSTANCE instance_;
     int cmdShow_;
@@ -99,7 +102,6 @@ private:
 
     // Раскладка: редактор + панель файлов (слева) + терминал (снизу) + строка состояния.
     void Layout();
-    void OpenFolder(const std::filesystem::path& path);
     void ShowExplorer();
     void ToggleTerminal();
     void LogLayoutState(const wchar_t* reason);

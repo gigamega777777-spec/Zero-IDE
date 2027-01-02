@@ -88,6 +88,77 @@ std::wstring StripAnsiSequences(const std::wstring& text)
     return out;
 }
 
+// Инкрементально убирает ANSI-последовательности, не разрывая их на границе чанков.
+std::wstring TerminalView::StripAnsiIncremental(const std::wstring& in)
+{
+    if (in.empty()) return {};
+    // Если последовательность продолжается с прошлого чанка, её начало — в начале data.
+    std::wstring data = ansiPending_ + in;
+    std::wstring out;
+    out.reserve(data.size());
+    std::size_t seqStart = 0;
+    std::size_t i = 0;
+    while (i < data.size()) {
+        const wchar_t c = data[i];
+        switch (ansiState_) {
+        case 0: // обычный текст
+            if (c == L'\033') {
+                seqStart = i;
+                ansiState_ = 1;
+                ++i;
+            } else {
+                out.push_back(c);
+                ++i;
+            }
+            break;
+        case 1: // ESC
+            if (c == L'[') {
+                ansiState_ = 2;
+                ++i;
+            } else if (c == L']') {
+                ansiState_ = 3;
+                ++i;
+            } else if (c == L'\033') {
+                ++i;
+            } else {
+                // Не escape-последовательность: возвращаем ESC и символ как текст.
+                ansiState_ = 0;
+                out.push_back(L'\033');
+                out.push_back(c);
+                ++i;
+            }
+            break;
+        case 2: // CSI: параметры/интермедиаты, затем финальный байт 0x40–0x7E
+            if (c >= 0x40 && c <= 0x7E) {
+                ansiState_ = 0;
+                ++i;
+            } else {
+                ++i;
+            }
+            break;
+        default: { // OSC: до BEL или ST (ESC \)
+            if (c == L'\a') {
+                ansiState_ = 0;
+                ++i;
+            } else if (c == L'\033' && i + 1 < data.size() && data[i + 1] == L'\\') {
+                ansiState_ = 0;
+                i += 2;
+            } else {
+                ++i;
+            }
+            break;
+        }
+        }
+    }
+    if (ansiState_ != 0) {
+        // Оставляем неполную последовательность для следующего чанка.
+        ansiPending_ = data.substr(seqStart);
+    } else {
+        ansiPending_.clear();
+    }
+    return out;
+}
+
 } // namespace
 
 TerminalView::TerminalView(HWND parent, HINSTANCE inst)
@@ -118,7 +189,7 @@ bool TerminalView::Start()
     edit_ = ::CreateWindowExW(
         0, L"EDIT", L"",
         WS_CHILD | WS_VSCROLL | WS_HSCROLL | WS_CLIPSIBLINGS |
-            ES_MULTILINE | ES_AUTOVSCROLL | WS_TABSTOP,
+            ES_MULTILINE | ES_AUTOVSCROLL | WS_TABSTOP | ES_READONLY,
         0, 0, 0, 0,
         parent_, nullptr, inst_, this);
     if (edit_ == nullptr) {
@@ -168,14 +239,14 @@ bool TerminalView::StartPty()
 bool TerminalView::Contains(const wchar_t* needle) const
 {
     if (needle == nullptr) return false;
-    std::lock_guard<std::mutex> lock(transcriptMu_);
+    std::lock_guard<std::mutex> lock(mu_);
     return transcript_.find(needle) != std::wstring::npos;
 }
 
 bool TerminalView::ContainsLine(const wchar_t* line) const
 {
     if (line == nullptr) return false;
-    std::lock_guard<std::mutex> lock(transcriptMu_);
+    std::lock_guard<std::mutex> lock(mu_);
     std::wstring clean = StripAnsiSequences(transcript_);
     std::size_t pos = 0;
     while (pos <= clean.size()) {
@@ -192,7 +263,7 @@ bool TerminalView::ContainsLine(const wchar_t* line) const
 bool TerminalView::ContainsSanitized(const wchar_t* needle) const
 {
     if (needle == nullptr) return false;
-    std::lock_guard<std::mutex> lock(transcriptMu_);
+    std::lock_guard<std::mutex> lock(mu_);
     return StripAnsiSequences(transcript_).find(needle) != std::wstring::npos;
 }
 
@@ -200,7 +271,7 @@ void TerminalView::TerminalTailSanitized(wchar_t* buf, int cch) const
 {
     if (buf == nullptr || cch <= 0) return;
     buf[0] = L'\0';
-    std::lock_guard<std::mutex> lock(transcriptMu_);
+    std::lock_guard<std::mutex> lock(mu_);
     std::wstring clean = StripAnsiSequences(transcript_);
     if (clean.size() > static_cast<std::size_t>(cch - 1)) {
         clean.erase(0, clean.size() - static_cast<std::size_t>(cch - 1));
@@ -285,13 +356,49 @@ void TerminalView::RenderToEdit()
 void TerminalView::AppendOutput(const char* data, std::size_t size)
 {
     outputBytes_.fetch_add(static_cast<unsigned long long>(size), std::memory_order_relaxed);
-    std::string chunk(data, size);
-    // Convert UTF-8 to wide, strip ANSI, append.
-    const int wlen = ::MultiByteToWideChar(CP_UTF8, 0, chunk.data(), static_cast<int>(chunk.size()), nullptr, 0);
+    // Инкрементально декодируем UTF-8: хвостовой кодюинт ждём в pending_,
+    // а escape-последовательности — в ansiPending_/ansiState_ (StripAnsiIncremental).
+    std::string bytes = pending_;
+    bytes.append(data, size);
+    std::size_t complete = 0;
+    while (complete < bytes.size()) {
+        const unsigned char c = static_cast<unsigned char>(bytes[complete]);
+        int extra = 0;
+        if (c < 0x80) {
+            ++complete;
+            continue;
+        }
+        if ((c & 0xE0) == 0xC0) extra = 1;
+        else if ((c & 0xF0) == 0xE0) extra = 2;
+        else if ((c & 0xF8) == 0xF0) extra = 3;
+        else {
+            ++complete; // бинарный мусор: MultiByteToWideChar заменит его на U+FFFD
+            continue;
+        }
+        if (complete + static_cast<std::size_t>(extra) >= bytes.size()) break;
+        bool okCont = true;
+        for (int k = 1; k <= extra; ++k) {
+            if ((static_cast<unsigned char>(bytes[complete + static_cast<std::size_t>(k)]) & 0xC0) != 0x80) {
+                okCont = false;
+                break;
+            }
+        }
+        if (!okCont) {
+            ++complete;
+            continue;
+        }
+        complete += static_cast<std::size_t>(extra) + 1;
+    }
+    const std::string completeBytes = bytes.substr(0, complete);
+    pending_ = bytes.substr(complete);
+
+    const int wlen = ::MultiByteToWideChar(
+        CP_UTF8, 0, completeBytes.data(), static_cast<int>(completeBytes.size()), nullptr, 0);
     if (wlen <= 0) return;
     std::wstring wide(static_cast<std::size_t>(wlen), L'\0');
-    ::MultiByteToWideChar(CP_UTF8, 0, chunk.data(), static_cast<int>(chunk.size()), wide.data(), wlen);
-    std::wstring clean = StripAnsiSequences(wide);
+    ::MultiByteToWideChar(CP_UTF8, 0, completeBytes.data(),
+                          static_cast<int>(completeBytes.size()), wide.data(), wlen);
+    const std::wstring clean = StripAnsiIncremental(wide);
     {
         std::lock_guard<std::mutex> lock(mu_);
         outputText_ += clean;
@@ -375,15 +482,15 @@ LRESULT CALLBACK TerminalView::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
     if (msg == WM_TIMER && wParam == kEchoTimer) {
         if (edit_ != nullptr) {
             ::KillTimer(edit_, kEchoTimer);
-            if (pendingEcho_ != 0 && outputBytes_.load() == echoOutputBytes_) {
-                std::wstring echo(1, pendingEcho_);
+            if (!pendingEcho_.empty() && outputBytes_.load() == echoOutputBytes_) {
+                // ConPTY не вернул эхо — показываем накопленный ввод локально.
                 {
                     std::lock_guard<std::mutex> lock(mu_);
-                    outputText_ += echo;
+                    outputText_ += pendingEcho_;
                 }
                 RenderToEdit();
             }
-            pendingEcho_ = 0;
+            pendingEcho_.clear();
         }
         return 0;
     }
@@ -422,8 +529,11 @@ LRESULT CALLBACK TerminalView::HandleMsg(HWND hwnd, UINT msg, WPARAM wParam, LPA
         if (!s.empty()) {
             pty_.Write(s);
             // Локальный эхо только если ConPTY не вернул эхо (см. kEchoTimer).
-            pendingEcho_ = static_cast<wchar_t>(wParam);
-            echoOutputBytes_ = outputBytes_.load();
+            // Накапливаем символы, чтобы быстрый ввод не терял эхо.
+            if (pendingEcho_.empty()) {
+                echoOutputBytes_ = outputBytes_.load();
+            }
+            pendingEcho_.push_back(static_cast<wchar_t>(wParam));
             if (edit_ != nullptr) {
                 ::SetTimer(edit_, kEchoTimer, kEchoMs, nullptr);
             }

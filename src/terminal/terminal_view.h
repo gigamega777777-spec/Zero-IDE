@@ -55,6 +55,8 @@ private:
     void AppendOutput(const char* data, std::size_t size);
     void DrainOutput();
     void RenderToEdit();
+    // Инкрементально убирает ANSI-последовательности, не разрывая их на границе чанков.
+    std::wstring StripAnsiIncremental(const std::wstring& in);
     std::string EncodeChar(WPARAM ch);
 
     HWND parent_ = nullptr;
@@ -63,7 +65,8 @@ private:
     PtySession pty_;
     mutable std::mutex mu_;
     std::string pending_; // неполный поток UTF-8 (ожидание хвостового кодюинта)
-    mutable std::mutex transcriptMu_;
+    int ansiState_ = 0; // 0 обычный текст, 1 ESC, 2 CSI, 3 OSC
+    std::wstring ansiPending_; // недописанная escape-последовательность
     std::wstring transcript_; // для selftest/диагностики
     std::wstring outputText_; // накопленный вывод (ANSI убран, простой текст)
     int cols_ = 0;
@@ -75,7 +78,7 @@ private:
     std::atomic<unsigned long long> outputBytes_{0};
     bool watchdogStarted_ = false;
     int watchdogAttempts_ = 0;
-    wchar_t pendingEcho_ = 0;
+    std::wstring pendingEcho_; // ввод, ждущий локального эха, если ConPTY его не вернул
     unsigned long long echoOutputBytes_ = 0;
     static constexpr UINT_PTR kWatchdogTimer = 1;
     static constexpr UINT_PTR kEchoTimer = 2;
