@@ -614,6 +614,9 @@ void Application::OnFileOpenFolder()
     }
     ::CoTaskMemFree(pidl);
 }
+
+void Application::OnFileSave()
+{
     if (!editor_) {
         return;
     }
